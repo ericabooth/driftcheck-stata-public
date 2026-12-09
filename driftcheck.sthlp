@@ -1,12 +1,12 @@
 {smcl}
-{* *! version 0.1.0  2026-12-09}{...}
+{* *! version 0.1.1  2026-12-09}{...}
 {vieweralsosee "[D] datasignature" "help datasignature"}{...}
 {vieweralsosee "[R] kappa" "help kappa"}{...}
 {vieweralsosee "[D] cf" "help cf"}{...}
 {vieweralsosee "tripcheck" "help tripcheck"}{...}
 {viewerjumpto "Syntax" "driftcheck##syntax"}{...}
 {viewerjumpto "Description" "driftcheck##description"}{...}
-{viewerjumpto "Why Stata holds the reference" "driftcheck##why"}{...}
+{viewerjumpto "Why you keep the reference in Stata" "driftcheck##why"}{...}
 {viewerjumpto "Options" "driftcheck##options"}{...}
 {viewerjumpto "Remarks" "driftcheck##remarks"}{...}
 {viewerjumpto "Examples" "driftcheck##examples"}{...}
@@ -40,16 +40,16 @@
 {cmd:driftcheck values} {varname} {cmd:using} {it:filename}{cmd:,}
 {cmd:id(}{varlist}{cmd:)} [{cmd:tolerance(}{it:#}{cmd:)} {it:common_options}]
 
-{pstd}Show what a reference holds and whether it changed
+{pstd}Show what a reference contains and whether it changed
 
 {p 8 16 2}
 {cmd:driftcheck describe using} {it:filename}
 
-{synoptset 24 tabbed}{...}
+{synoptset 30 tabbed}{...}
 {synopthdr :common_options}
 {synoptline}
 {synopt :{cmd:nostop}}report drift without stopping the do-file{p_end}
-{synopt :{cmd:list(}{it:#}{cmd:)}}list up to {it:#} rows that differ; default is {cmd:list(10)}{p_end}
+{synopt :{cmd:list(}{it:#}{cmd:)}}list up to {it:#} rows that changed; default is {cmd:list(10)}{p_end}
 {synopt :{cmd:saving(}{it:filename}[{cmd:, replace}]{cmd:)}}save one row per id with the reference value, the current value, and a status{p_end}
 {synoptline}
 
@@ -80,7 +80,7 @@ now.  It reports the share that agree and Cohen's kappa (from official
 
 {pstd}
 {cmd:driftcheck values} does the same for numbers.  A value passes when
-|now - reference| <= {cmd:tolerance()} x max(1, |reference|), so the
+{bind:|now - reference| <= {cmd:tolerance()} x max(1, |reference|)}, so the
 tolerance is absolute for values near zero and relative for large ones.
 Any value outside the tolerance, or missing now, stops the run.
 
@@ -91,7 +91,7 @@ was edited after it was frozen.  A reference that someone quietly
 
 
 {marker why}{...}
-{title:Why Stata holds the reference}
+{title:Why you keep the reference in Stata}
 
 {pstd}
 When an AI assistant helps with an analysis, the assistant is the part
@@ -103,14 +103,15 @@ return a different number.  The project's own record does not show these
 changes unless something checks for them.
 
 {pstd}
-Stata is the fixed point.  A do-file run under a {cmd:version} statement
-gives the same result on the same data years later, a {cmd:.dta} file
-does not change unless someone saves over it, and {helpb datasignature}
-shows when someone did.  {cmd:driftcheck} puts the answer key on that
-fixed point and makes the check part of the do-file, so a drift stops the
-pipeline the day it happens, before a changed label or number reaches a
-table.  The assistant can propose code and labels; the frozen reference
-and Stata decide whether they still agree with what was verified.
+Stata stays the same while the assistant changes.  A do-file run under a
+{cmd:version} statement gives the same result on the same data years later,
+a {cmd:.dta} file does not change unless someone saves over it, and
+{helpb datasignature} shows when someone did.  {cmd:driftcheck} saves the
+answer key as a signed {cmd:.dta} file and adds the comparison to your
+do-file, so the do-file stops on the day a label or number drifts, before
+the changed value reaches a table.  The assistant can propose code and
+labels, and the do-file checks them against the reference that a person
+verified.
 
 {pstd}
 A small set of test records works well for labels: 20 to 50 records whose
@@ -144,20 +145,22 @@ rows that must have the same answer now, between 0 and 1.  The default is
 
 {phang}
 {cmd:tolerance(}{it:#}{cmd:)} ({cmd:values}) sets the allowed difference,
-scaled by max(1, |reference|).  The default is 1e-6.  Use 0 for exact
+scaled by {bind:max(1, |reference|)}.  The default is 1e-6.  Use 0 for exact
 equality.
 
 {phang}
-{cmd:nostop} reports drift without stopping.  Use it while you look into a
+{cmd:nostop} reports drift without stopping.  An edited reference still
+stops the run with {cmd:r(9)}.  Use {cmd:nostop} while you look into a
 change; leave it off in the pipeline.
 
 {phang}
-{cmd:list(}{it:#}{cmd:)} sets how many differing rows to list; 0 lists
-none.
+{cmd:list(}{it:#}{cmd:)} sets how many rows to list: for {cmd:labels}, rows
+whose answer changed; for {cmd:values}, rows outside the tolerance or
+missing now.  0 lists none.
 
 {phang}
-{cmd:saving(}{it:filename}[{cmd:, replace}]{cmd:)} saves the comparison:
-the id variables, the current value, the reference value
+{cmd:saving(}{it:filename}[{cmd:, replace}]{cmd:)} saves the comparison: the
+id variables, the current value, the reference value
 ({it:varname}{cmd:_ref}), and {cmd:status}.  For {cmd:values} it adds
 {cmd:difference}.
 
@@ -166,8 +169,8 @@ the id variables, the current value, the reference value
 {title:Remarks}
 
 {pstd}
-{bf:Freeze only what someone checked.}  A reference freezes whatever is in
-memory, right or wrong.  Freeze labels after a person has reviewed them,
+{bf:Freeze only what someone checked.}  {cmd:driftcheck freeze} saves
+whatever is in memory, right or wrong.  Freeze labels after a person has reviewed them,
 and numbers after they match an independent calculation (a hand
 calculation, a published table, or a second method).  Record how in
 {cmd:note()}.
@@ -182,13 +185,25 @@ example, when every answer is the same category).
 
 {pstd}
 {bf:String or numeric.}  {cmd:labels} works with string answers or numeric
-codes; the variable must have the same type in both files.  Strings are
+codes; the variable must be a string in both files or numeric in both.  Strings are
 compared exactly, so {cmd:"Transport"} and {cmd:"transport"} differ.
 Clean the case and spaces before you freeze and before you compare.
 
 {pstd}
-{bf:Tested on.}  macOS, with Stata 16.1 and StataNow 19.5, both with
-{cmd:set varabbrev off}.
+{bf:When driftcheck stops.}  {cmd:labels} and {cmd:values} stop with
+{cmd:r(9)} when the answers drift or the reference was edited after it was
+frozen.  The results stay in {cmd:r()}, so {cmd:return list} shows the
+counts after the stop.  Other errors: {cmd:r(459)} when {cmd:id()} does not
+identify rows uniquely; {cmd:r(111)} when the reference lacks the id or
+answer variable; {cmd:r(109)} when the answer is a string in one file and
+numeric in the other; {cmd:r(2000)} when no rows match on {cmd:id()}, or
+when there is nothing to freeze; {cmd:r(601)} when the reference file is not
+found; {cmd:r(602)} when {cmd:freeze} would overwrite a file without
+{cmd:replace}; and {cmd:r(198)} for an invalid option.
+
+{pstd}
+{bf:Tested on.}  macOS, with Stata 16.1 and StataNow 19.5, each with
+{cmd:varabbrev} on and off.
 
 
 {marker examples}{...}
@@ -198,18 +213,18 @@ Clean the case and spaces before you freeze and before you compare.
 {phang2}{cmd:. net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/")}{p_end}
 
 {pstd}Twenty case notes and the barrier codes an LLM gave them, after a person checked each code{p_end}
-{phang2}{cmd:. import delimited using driftcheck_key.csv, clear varnames(1)}{p_end}
-{phang2}{cmd:. driftcheck freeze using key_ref, note("barrier codes checked by hand")}{p_end}
+{phang2}{cmd:. import delimited using driftcheck_key.csv, clear}{p_end}
+{phang2}{cmd:. driftcheck freeze using key_ref, note("barrier codes checked by hand") replace}{p_end}
 
-{pstd}A month later, the same notes go to the LLM again; compare the new codes{p_end}
-{phang2}{cmd:. import delimited using driftcheck_rerun.csv, clear varnames(1) stringcols(2)}{p_end}
-{phang2}{cmd:. driftcheck labels barrier using key_ref, id(id) minagree(0.95)}{p_end}
+{pstd}A month later, the same notes go to the LLM again; compare the new codes.  Sixteen of the twenty agree, so with {cmd:minagree(0.95)} or the default {cmd:minagree(1)} this call would stop the do-file with {cmd:r(9)}.{p_end}
+{phang2}{cmd:. import delimited using driftcheck_rerun.csv, clear}{p_end}
+{phang2}{cmd:. driftcheck labels barrier using key_ref, id(id) minagree(0.75)}{p_end}
 
 {pstd}Numbers: freeze mean wage by industry once it is verified, then check each rerun{p_end}
 {phang2}{cmd:. sysuse nlsw88, clear}{p_end}
 {phang2}{cmd:. drop if missing(industry)}{p_end}
 {phang2}{cmd:. collapse (mean) wage, by(industry)}{p_end}
-{phang2}{cmd:. driftcheck freeze using wage_ref, note("mean wage, checked against tabstat")}{p_end}
+{phang2}{cmd:. driftcheck freeze using wage_ref, note("mean wage, checked against tabstat") replace}{p_end}
 {phang2}{cmd:. driftcheck values wage using wage_ref, id(industry)}{p_end}
 
 {pstd}Look at a reference{p_end}
@@ -248,7 +263,7 @@ Clean the case and spaces before you freeze and before you compare.
 
 {pstd}{cmd:driftcheck freeze} stores {cmd:r(file)}, {cmd:r(frozen)},
 {cmd:r(note)}, and {cmd:r(datasignature)}.  {cmd:driftcheck describe}
-stores {cmd:r(N)}, {cmd:r(signed)} (1 if the file carries a signature),
+stores {cmd:r(N)}, {cmd:r(signed)} (1 if the file has a signature),
 {cmd:r(changed)} (1 if the data changed after the signature),
 {cmd:r(frozen)}, and {cmd:r(note)}.{p_end}
 
@@ -257,6 +272,7 @@ stores {cmd:r(N)}, {cmd:r(signed)} (1 if the file carries a signature),
 {title:Author}
 
 {pstd}
-Eric A. Booth (eric.a.booth@gmail.com), 2026.  MIT-licensed.  Issues and
-suggestions at the
+Eric A. Booth, Sr Researcher, Texas 2036{break}
+Support: eric.a.booth@gmail.com{break}
+MIT-licensed.  Issues and suggestions at the
 {browse "https://github.com/ericabooth/driftcheck-stata-public":GitHub repository}.{p_end}

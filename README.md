@@ -25,7 +25,7 @@ when they drift.
 Both comparisons check the reference's signature first, so a reference that
 someone quietly "corrects" cannot hide a drift.
 
-## Why Stata holds the reference
+## Why you keep the reference in Stata
 
 When an AI assistant helps with an analysis, the assistant is the part that
 changes. Vendors release new LLMs, retune sampling settings, change the
@@ -35,14 +35,14 @@ different label next month, and code the assistant rewrites can return a
 different number. The project's own record does not show these changes
 unless something checks for them.
 
-Stata is the fixed point. A do-file run under a `version` statement gives the
-same result on the same data years later, a `.dta` file does not change
-unless someone saves over it, and `datasignature` shows when someone did.
-`driftcheck` puts the answer key on that fixed point and makes the check part
-of the do-file, so a drift stops the pipeline the day it happens, before a
-changed label or number reaches a table. The assistant can propose code and
-labels; the frozen reference and Stata decide whether they still agree with
-what was verified.
+Stata stays the same while the assistant changes. A do-file run under a
+`version` statement gives the same result on the same data years later, a
+`.dta` file does not change unless someone saves over it, and
+`datasignature` shows when someone did. `driftcheck` saves the answer key as
+a signed `.dta` file and adds the comparison to your do-file, so the do-file
+stops on the day a label or number drifts, before the changed value reaches
+a table. The assistant can propose code and labels, and the do-file checks
+them against the reference that a person verified.
 
 ## Install
 
@@ -62,11 +62,11 @@ net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftchec
 
 ```stata
 * twenty case notes and the barrier codes an LLM gave them, checked by hand
-import delimited using driftcheck_key.csv, clear varnames(1)
+import delimited using driftcheck_key.csv, clear
 driftcheck freeze using key_ref, note("barrier codes checked by hand") replace
 
 * a month later the same notes go to the LLM again; compare the new codes
-import delimited using driftcheck_rerun.csv, clear varnames(1) stringcols(2)
+import delimited using driftcheck_rerun.csv, clear
 driftcheck labels barrier using key_ref, id(id) minagree(0.75)
 
 * numbers: freeze a verified result, then check each rerun against it
@@ -117,8 +117,10 @@ driftcheck describe using filename
 - `minagree(#)`: share of reference rows that must agree, 0 to 1; default 1.
 - `tolerance(#)`: a value passes when |now - reference| <= # x
   max(1, |reference|); default 1e-6.
-- `nostop`: report drift without stopping the do-file.
-- `list(#)`: how many differing rows to list (default 10).
+- `nostop`: report drift without stopping the do-file. An edited reference
+  still stops the run with `r(9)`.
+- `list(#)`: how many changed rows to list (default 10); for `values`, rows
+  outside the tolerance or missing now.
 - `saving()`: one row per id with the reference value, the current value,
   and a status.
 
@@ -142,13 +144,20 @@ comparisons, an edited reference, new and dropped rows, numeric codes, the
 tolerance rule, and the error codes, and it confirms that the data in memory
 are unchanged. Run it in batch from any scratch directory and pass the
 package folder as the argument (`stata-mp -b do test_driftcheck.do "<package folder>"`).
-Tested on macOS with Stata 16.1 and StataNow 19.5, both with
-`set varabbrev off`.
+Stata names the batch log after the last argument, so read
+`<package folder>.log` (for a clone, `driftcheck-stata-public.log`); it ends
+with `ALL DRIFTCHECK TESTS PASSED`. Tested on macOS with Stata 16.1 and
+StataNow 19.5, each with `varabbrev` on and off.
 
 ## Changelog
 
+- 0.1.1 (2026-12-09): help and README corrections: `nostop` still stops on
+  an edited reference, the error codes are listed, and the examples run end
+  to end.
 - 0.1.0 (2026-12-09): first release.
 
-## License
+## Author and license
+
+Eric A. Booth, Sr Researcher, Texas 2036 (eric.a.booth@gmail.com).
 
 MIT. Copyright (c) 2026 Eric A. Booth. See `LICENSE`.

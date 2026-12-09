@@ -9,12 +9,12 @@ d gives a set of test records) with the reference and reports agreement,
 d Cohen's kappa, and every changed answer.  driftcheck values compares
 d numbers within a tolerance.  Both stop the do-file with r(9) when the
 d answers drift, and both stop if the reference was edited after it was
-d frozen.  Stata serves as the fixed point for AI-assisted work: the
-d LLM may change with each release, while a signed .dta file and a
-d versioned do-file do not.  Requires Stata 16.0 or newer.  No
-d dependencies.  net get driftcheck copies two example files.
+d frozen.  An LLM may change with each release, while a signed .dta
+d file and a versioned do-file stay the same, so the comparison stays in
+d Stata.  driftcheck requires Stata 16.0 or newer and no other packages.
+d net get driftcheck copies two example files.
 d
-d Author: Eric A. Booth
+d Author: Eric A. Booth, Sr Researcher, Texas 2036
 d Support: eric.a.booth@gmail.com
 d
 d Distribution-Date: 20261209

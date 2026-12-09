@@ -1,4 +1,4 @@
-*! version 0.1.0  2026-12-09  Eric A. Booth
+*! version 0.1.1  2026-12-09  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
 * version 16.0 suffices: datasignature, merge, kap, and long-standing syntax.
 

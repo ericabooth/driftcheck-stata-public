@@ -1,5 +1,5 @@
 * ==============================================================================
-* test_driftcheck.do -- test battery for the driftcheck package
+* test_driftcheck.do: test battery for the driftcheck package
 * Run from any scratch directory:
 *   stata-mp -b do test_driftcheck.do "<package folder>"
 * Judge by the log: it ends with "ALL DRIFTCHECK TESTS PASSED", and it has no
