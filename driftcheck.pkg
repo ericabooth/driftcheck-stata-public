@@ -1,0 +1,25 @@
+v 3
+d driftcheck: freeze answers and results once, then stop any run that drifts from them
+d
+d driftcheck keeps a fixed answer key and checks each new run against
+d it.  driftcheck freeze saves the data in memory as a reference, with
+d the date, the Stata release, a note, and a datasignature.  driftcheck
+d labels compares categorical answers (for example, the labels an LLM
+d gives a set of test records) with the reference and reports agreement,
+d Cohen's kappa, and every changed answer.  driftcheck values compares
+d numbers within a tolerance.  Both stop the do-file with r(9) when the
+d answers drift, and both stop if the reference was edited after it was
+d frozen.  Stata serves as the fixed point for AI-assisted work: the
+d LLM may change with each release, while a signed .dta file and a
+d versioned do-file do not.  Requires Stata 16.0 or newer.  No
+d dependencies.  net get driftcheck copies two example files.
+d
+d Author: Eric A. Booth
+d Support: eric.a.booth@gmail.com
+d
+d Distribution-Date: 20261209
+d
+f driftcheck.ado
+f driftcheck.sthlp
+f driftcheck_canary.csv
+f driftcheck_rerun.csv

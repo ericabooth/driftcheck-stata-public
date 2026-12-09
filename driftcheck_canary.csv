@@ -1,0 +1,21 @@
+id,note,barrier
+1,"My car broke down and the bus does not run past six.",transport
+2,"No one can watch my kids during the evening class.",childcare
+3,"The class meets while I am at my second job.",schedule
+4,"I finished every session without trouble.",none
+5,"I had to move twice this year.",other
+6,"The bus route was cut in March.",transport
+7,"Daycare closed for two weeks in June.",childcare
+8,"My shift changed to nights halfway through.",schedule
+9,"Nothing got in the way.",none
+10,"My mother was in the hospital most of the spring.",other
+11,"I could not afford gas to drive in every day.",transport
+12,"My sitter quit and I had no backup.",childcare
+13,"The only open section conflicted with my work hours.",schedule
+14,"Everything went fine.",none
+15,"My laptop was stolen and I could not do the online part.",other
+16,"I live forty miles from the training center.",transport
+17,"My kids were home sick for a week.",childcare
+18,"The class moved to Saturdays and I work weekends.",schedule
+19,"No problems.",none
+20,"I lost my phone and missed the reminder texts.",other

@@ -1,0 +1,3 @@
+v 3
+d driftcheck: freeze answers and results once, then stop any run that drifts from them
+p driftcheck
