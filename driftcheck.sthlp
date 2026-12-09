@@ -198,12 +198,12 @@ Clean the case and spaces before you freeze and before you compare.
 {phang2}{cmd:. net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/")}{p_end}
 
 {pstd}Twenty case notes and the barrier codes an LLM gave them, after a person checked each code{p_end}
-{phang2}{cmd:. import delimited using driftcheck_canary.csv, clear varnames(1)}{p_end}
-{phang2}{cmd:. driftcheck freeze using canary_ref, note("barrier codes checked by hand")}{p_end}
+{phang2}{cmd:. import delimited using driftcheck_key.csv, clear varnames(1)}{p_end}
+{phang2}{cmd:. driftcheck freeze using key_ref, note("barrier codes checked by hand")}{p_end}
 
 {pstd}A month later, the same notes go to the LLM again; compare the new codes{p_end}
 {phang2}{cmd:. import delimited using driftcheck_rerun.csv, clear varnames(1) stringcols(2)}{p_end}
-{phang2}{cmd:. driftcheck labels barrier using canary_ref, id(id) minagree(0.95)}{p_end}
+{phang2}{cmd:. driftcheck labels barrier using key_ref, id(id) minagree(0.95)}{p_end}
 
 {pstd}Numbers: freeze mean wage by industry once it is verified, then check each rerun{p_end}
 {phang2}{cmd:. sysuse nlsw88, clear}{p_end}
@@ -213,7 +213,7 @@ Clean the case and spaces before you freeze and before you compare.
 {phang2}{cmd:. driftcheck values wage using wage_ref, id(industry)}{p_end}
 
 {pstd}Look at a reference{p_end}
-{phang2}{cmd:. driftcheck describe using canary_ref}{p_end}
+{phang2}{cmd:. driftcheck describe using key_ref}{p_end}
 
 
 {marker results}{...}

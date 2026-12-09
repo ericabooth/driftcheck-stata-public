@@ -62,12 +62,12 @@ net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftchec
 
 ```stata
 * twenty case notes and the barrier codes an LLM gave them, checked by hand
-import delimited using driftcheck_canary.csv, clear varnames(1)
-driftcheck freeze using canary_ref, note("barrier codes checked by hand") replace
+import delimited using driftcheck_key.csv, clear varnames(1)
+driftcheck freeze using key_ref, note("barrier codes checked by hand") replace
 
 * a month later the same notes go to the LLM again; compare the new codes
 import delimited using driftcheck_rerun.csv, clear varnames(1) stringcols(2)
-driftcheck labels barrier using canary_ref, id(id) minagree(0.75)
+driftcheck labels barrier using key_ref, id(id) minagree(0.75)
 
 * numbers: freeze a verified result, then check each rerun against it
 sysuse nlsw88, clear
@@ -80,7 +80,7 @@ driftcheck values wage using wage_ref, id(industry)
 The `labels` call prints:
 
 ```
-Reference: canary_ref.dta, unchanged since it was frozen
+Reference: key_ref.dta, unchanged since it was frozen
   note: barrier codes checked by hand
 Answers compared: 20 rows on id
   same:        16  (80.0%)

@@ -39,25 +39,25 @@ cd "$dcw"
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST 1: freeze"
-import delimited using "$pkgroot/driftcheck_canary.csv", clear varnames(1)
+import delimited using "$pkgroot/driftcheck_key.csv", clear varnames(1)
 assert _N == 20
 datasignature
 local before "`r(datasignature)'"
 local fname "`c(filename)'"
-driftcheck freeze using canary_ref, note("barrier codes, checked by hand")
-assert "`r(file)'" == "canary_ref.dta"
+driftcheck freeze using key_ref, note("barrier codes, checked by hand")
+assert "`r(file)'" == "key_ref.dta"
 assert "`r(note)'" == "barrier codes, checked by hand"
 assert "`r(frozen)'" != ""
 assert "`r(datasignature)'" != ""
-confirm file canary_ref.dta
+confirm file key_ref.dta
 * memory is unchanged: same data, no new characteristics
 datasignature
 assert "`r(datasignature)'" == "`before'"
 local c : char _dta[driftcheck_frozen]
 assert "`c'" == ""
 * a frozen file is replaced only with replace
-rcof `"driftcheck freeze using canary_ref"' == 602
-driftcheck freeze using canary_ref.dta, note("barrier codes, checked by hand") replace
+rcof `"driftcheck freeze using key_ref"' == 602
+driftcheck freeze using key_ref.dta, note("barrier codes, checked by hand") replace
 * nothing to freeze
 preserve
 drop _all
@@ -65,7 +65,7 @@ rcof `"driftcheck freeze using empty_ref"' == 2000
 restore
 * the saved file carries its provenance
 preserve
-use canary_ref, clear
+use key_ref, clear
 local c : char _dta[driftcheck_note]
 assert "`c'" == "barrier codes, checked by hand"
 local c : char _dta[driftcheck_stata]
@@ -78,14 +78,14 @@ restore
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST 2: describe"
-driftcheck describe using canary_ref
+driftcheck describe using key_ref
 assert r(N) == 20
 assert r(signed) == 1
 assert r(changed) == 0
 assert "`r(note)'" == "barrier codes, checked by hand"
 * edit the reference by hand, without freezing it again
 preserve
-use canary_ref, clear
+use key_ref, clear
 replace barrier = "schedule" in 1
 save edited_ref, replace
 restore
@@ -106,7 +106,7 @@ rcof `"driftcheck describe using no_such_file"' == 601
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST 3: labels, no drift"
-driftcheck labels barrier using canary_ref, id(id)
+driftcheck labels barrier using key_ref, id(id)
 assert r(N) == 20
 assert r(same) == 20
 assert r(changed) == 0
@@ -126,8 +126,8 @@ import delimited using "$pkgroot/driftcheck_rerun.csv", clear varnames(1) string
 datasignature
 local rerun "`r(datasignature)'"
 * default minagree(1): any change stops the run
-rcof `"driftcheck labels barrier using canary_ref, id(id)"' == 9
-driftcheck labels barrier using canary_ref, id(id) minagree(0.75)
+rcof `"driftcheck labels barrier using key_ref, id(id)"' == 9
+driftcheck labels barrier using key_ref, id(id) minagree(0.75)
 assert r(N) == 20
 assert r(same) == 16
 assert r(changed) == 3
@@ -136,13 +136,13 @@ assert r(new) == 0
 assert reldif(r(agree), 0.80) < 1e-12
 assert r(minagree) == 0.75
 local k = r(kappa)
-rcof `"driftcheck labels barrier using canary_ref, id(id) minagree(0.95)"' == 9
-driftcheck labels barrier using canary_ref, id(id) minagree(0.95) nostop list(2)
+rcof `"driftcheck labels barrier using key_ref, id(id) minagree(0.95)"' == 9
+driftcheck labels barrier using key_ref, id(id) minagree(0.95) nostop list(2)
 assert r(changed) == 3
 * the kappa matches official kap on the 19 rows answered both times
 preserve
 rename barrier now
-merge 1:1 id using canary_ref, keepusing(barrier) nogenerate
+merge 1:1 id using key_ref, keepusing(barrier) nogenerate
 drop if now == ""
 encode barrier, generate(b1) label(bl)
 encode now, generate(b2) label(bl)
@@ -150,7 +150,7 @@ kap b1 b2
 assert reldif(r(kappa), `k') < 1e-12
 restore
 * saving() keeps one row per id with a status
-driftcheck labels barrier using canary_ref, id(id) minagree(0.5) saving(lab4, replace)
+driftcheck labels barrier using key_ref, id(id) minagree(0.5) saving(lab4, replace)
 preserve
 use lab4, clear
 assert _N == 20
@@ -173,7 +173,7 @@ drop if id == 3
 set obs `=_N + 1'
 replace id = 21 in l
 replace barrier = "none" in l
-driftcheck labels barrier using canary_ref, id(id) nostop
+driftcheck labels barrier using key_ref, id(id) nostop
 assert r(N) == 20
 assert r(new) == 1
 assert r(missing) == 2
@@ -186,7 +186,7 @@ restore
 display as text "{hline 70}"
 display as text "TEST 6: labels, numeric codes"
 preserve
-use canary_ref, clear
+use key_ref, clear
 encode barrier, generate(code)
 keep id code
 driftcheck freeze using code_ref, replace
@@ -250,25 +250,25 @@ rcof `"driftcheck labels barrier using edited_ref, id(id) nostop"' == 9
 * reference or variable not found
 rcof `"driftcheck labels barrier using no_such_file, id(id)"' == 601
 rename barrier answer
-rcof `"driftcheck labels answer using canary_ref, id(id)"' == 111
+rcof `"driftcheck labels answer using key_ref, id(id)"' == 111
 rename answer barrier
 * id() must identify rows in memory and in the reference
 preserve
 expand 2 in 1
-rcof `"driftcheck labels barrier using canary_ref, id(id)"' == 459
+rcof `"driftcheck labels barrier using key_ref, id(id)"' == 459
 restore
 * a string in one file and a number in the other
 preserve
 encode barrier, generate(b)
 drop barrier
 rename b barrier
-rcof `"driftcheck labels barrier using canary_ref, id(id)"' == 109
+rcof `"driftcheck labels barrier using key_ref, id(id)"' == 109
 restore
 * option ranges and the subcommand
-rcof `"driftcheck labels barrier using canary_ref, id(id) minagree(2)"' == 198
-rcof `"driftcheck labels barrier using canary_ref, id(id) list(-1)"' == 198
-rcof `"driftcheck compare barrier using canary_ref, id(id)"' == 198
-rcof `"driftcheck values barrier using canary_ref, id(id)"' == 109
+rcof `"driftcheck labels barrier using key_ref, id(id) minagree(2)"' == 198
+rcof `"driftcheck labels barrier using key_ref, id(id) list(-1)"' == 198
+rcof `"driftcheck compare barrier using key_ref, id(id)"' == 198
+rcof `"driftcheck values barrier using key_ref, id(id)"' == 109
 
 * --- clean up ----------------------------------------------------------------
 cd "`c(tmpdir)'"
