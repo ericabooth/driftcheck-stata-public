@@ -68,7 +68,7 @@ program define _driftcheck_describe, rclass
     version 16.0
     syntax using/
     preserve
-    _driftcheck_load `"`using'"' "noisily"
+    _driftcheck_load `"`using'"' "full"
     local changed `r(changed)'
     local signed `r(signed)'
     local frozen `"`r(frozen)'"'
@@ -104,8 +104,9 @@ program define _driftcheck_load, rclass
         capture datasignature confirm
         if _rc local changed 1
     }
-    if "`how'" == "noisily" {
-        mata: st_local("base", pathbasename(st_local("file")))
+    mata: st_local("base", pathbasename(st_local("file")))
+    if "`how'" == "full" {
+        * describe: where the reference came from
         if "`frozen'" != "" {
             display as text `"Reference: {res}`base'{txt}, frozen `frozen' (`ver')"'
         }
@@ -116,6 +117,15 @@ program define _driftcheck_load, rclass
         }
         else if `signed' display as text "  signature: unchanged since it was frozen"
         else display as text "  signature: none, so edits to the file cannot be detected"
+    }
+    else if "`how'" == "brief" {
+        * comparisons: the same lines on every run, so logs can be compared
+        if `changed' {
+            display as error `"Reference: `base' has changed since it was frozen"'
+        }
+        else if `signed' display as text `"Reference: {res}`base'{txt}, unchanged since it was frozen"'
+        else display as text `"Reference: {res}`base'{txt}, not signed, so edits cannot be detected"'
+        if `"`note'"' != "" display as text `"  note: `note'"'
     }
     return scalar changed = `changed'
     return scalar signed = `signed'
@@ -145,7 +155,7 @@ program define _driftcheck_merge, rclass
     args file id var ref
     tempfile cur
     quietly save `"`cur'"'
-    _driftcheck_load `"`file'"' "noisily"
+    _driftcheck_load `"`file'"' "brief"
     local changed = r(changed)
     capture confirm variable `var', exact
     if _rc {

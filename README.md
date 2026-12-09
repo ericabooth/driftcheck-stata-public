@@ -19,8 +19,8 @@ when they drift.
   `minagree()`. By default, any change stops the run.
 - **`driftcheck values`** compares numbers within a tolerance and stops when
   any value moves outside it or goes missing.
-- **`driftcheck describe`** shows what a reference holds and whether it was
-  edited after it was frozen.
+- **`driftcheck describe`** shows when a reference was frozen, on which Stata
+  release, and whether it was edited afterward.
 
 Both comparisons check the reference's signature first, so a reference that
 someone quietly "corrects" cannot hide a drift.
@@ -80,9 +80,8 @@ driftcheck values wage using wage_ref, id(industry)
 The `labels` call prints:
 
 ```
-Reference: canary_ref.dta, frozen 2026-12-09 12:49 (Stata 19.5)
-  note:      barrier codes checked by hand
-  signature: unchanged since it was frozen
+Reference: canary_ref.dta, unchanged since it was frozen
+  note: barrier codes checked by hand
 Answers compared: 20 rows on id
   same:        16  (80.0%)
   changed:      3
