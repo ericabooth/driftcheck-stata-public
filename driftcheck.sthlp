@@ -86,8 +86,8 @@ Any value outside the tolerance, or missing now, stops the run.
 
 {pstd}
 Both comparisons first check the reference's signature and stop if the file
-was edited after it was frozen.  A reference that someone quietly
-"corrects" cannot then hide a drift.
+was edited after it was frozen, so nobody can hide a drift by quietly
+"correcting" the reference.
 
 
 {marker why}{...}

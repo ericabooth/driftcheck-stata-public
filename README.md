@@ -22,8 +22,8 @@ when they drift.
 - **`driftcheck describe`** shows when a reference was frozen, on which Stata
   release, and whether it was edited afterward.
 
-Both comparisons check the reference's signature first, so a reference that
-someone quietly "corrects" cannot hide a drift.
+Both comparisons check the reference's signature first, so nobody can hide a
+drift by quietly "correcting" the reference.
 
 ## Why you keep the reference in Stata
 
@@ -123,6 +123,28 @@ driftcheck describe using filename
   outside the tolerance or missing now.
 - `saving()`: one row per id with the reference value, the current value,
   and a status.
+
+## Formulas
+
+`driftcheck labels` compares the reference label of each row with the label
+it has now. The share that agree is the number of reference rows whose label
+is unchanged, divided by the number of reference rows; a row with no label
+now counts as a disagreement. Cohen's kappa (from official `kap`) uses only
+the rows labeled in both files:
+
+$$\kappa = \frac{p_o - p_e}{1 - p_e}, \qquad p_e = \sum_c p^{\text{ref}}_c \, p^{\text{now}}_c$$
+
+where $p_o$ is the share of those rows that agree, and $p^{\text{ref}}_c$ and
+$p^{\text{now}}_c$ are the shares of those rows with code $c$ in the
+reference and now. In the quick-start example, 16 of 20 rows agree (0.800),
+and kappa on the 19 rows labeled in both is 0.801.
+
+`driftcheck values` passes a value when
+
+$$\lvert x^{\text{now}}_i - x^{\text{ref}}_i \rvert \le \tau \cdot \max\left(1, \lvert x^{\text{ref}}_i \rvert\right)$$
+
+where $\tau$ is `tolerance()`. For reference values between -1 and 1 the
+tolerance is an absolute difference; for larger values it is a relative one.
 
 ## Stored results
 
