@@ -14,8 +14,9 @@
 * its column.
 * Run from any scratch directory:
 *   stata-mp -b do battery_examples.do "<package folder>"
-* The CHR check reads $chrfile if set, else the book's copy of the file; it
-* is skipped, with a note, when neither exists.
+* The CHR check reads the County Health Rankings & Roadmaps 2025 state file
+* named in $chrfile (set it before running); it is skipped, with a note,
+* when $chrfile is not set or the file does not exist.
 * Judge by the log: it ends with "BATTERY examples PASSED", and it has no
 * failed assertion.
 * ==============================================================================
@@ -33,9 +34,6 @@ if `"$pkgroot"' == "" {
         local _fn `"`r(fn)'"'
         global pkgroot = substr(`"`_fn'"', 1, strlen(`"`_fn'"') - strlen("/driftcheck.ado"))
     }
-}
-if `"$chrfile"' == "" {
-    global chrfile "/Users/ebooth/Documents/GitHub/Book Manuscript:Applied Evaluation-Stata/code/data/chr_states_2025.csv"
 }
 
 version 16.0

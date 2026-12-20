@@ -685,7 +685,7 @@ answers ({cmd:llm_extract}).  The LLM answers are illustrative, written for
 this example: two misreads, one missing value, and one value rounded to a
 whole number.  Freeze the published values as the reference, then compare.
 At {cmd:tolerance(0.001)} the rounding passes; the misreads and the missing
-value stop the run.{p_end}
+value are outside.  Without {cmd:nostop} they would stop the do-file.{p_end}
 {phang2}{cmd:. import delimited using driftcheck_published.csv, clear asdouble}{p_end}
 {phang2}{cmd:. preserve}{p_end}
 {phang2}{cmd:. keep item_id state measure unit published}{p_end}

@@ -348,8 +348,9 @@ display as text "return code: " as result _rc
 *   version and prompt several more times on the same items and save those
 *   runs with the reference.
 * Reference: the twenty checked codes in answer(), and four further runs in
-*   replicates().  Here the four runs are SIMULATED: each code changes to a
-*   random code with probability 0.10 (set seed makes this reproducible).
+*   replicates().  Here the four runs are SIMULATED: with probability 0.10
+*   each code is replaced by one of the five codes drawn at random, which can
+*   be the same code (set seed makes this reproducible).
 * Look at: the lines under "Against 4 replicate runs".  A new run with the
 *   same amount of variation (18 of 20 agree) passes the replicate-run test
 *   but stops under a fixed minagree(0.95); a run in which half the codes
@@ -368,7 +369,7 @@ driftcheck freeze using replicate_ref, answer(barrier) replicates(run2 run3 run4
 display as text "mean agreement of the replicate runs with the reference: " ///
     as result %5.3f r(band_p)
 
-* a new run with the usual amount of variation (codes change with probability 0.10)
+* a new run with the usual amount of variation (codes redrawn with probability 0.10)
 keep id barrier
 generate str9 now = barrier
 quietly replace now = word("`codes'", runiformint(1, 5)) if runiform() < 0.10
