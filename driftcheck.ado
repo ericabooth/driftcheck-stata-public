@@ -1117,9 +1117,9 @@ program define _driftcheck_estimates, rclass
     local nsign = r(N)
     quietly count if !missing(`sig1', `sig2') & `sig1' != `sig2'
     local nsig = r(N)
-    quietly count if _merge == 3 & (b != 0 | b_ref != 0)
+    quietly count if (b != 0 & !missing(b)) | (b_ref != 0 & !missing(b_ref))
     local nunion = r(N)
-    quietly count if _merge == 3 & b != 0 & b_ref != 0
+    quietly count if b != 0 & !missing(b) & b_ref != 0 & !missing(b_ref)
     local jac = cond(`nunion', r(N) / `nunion', 1)
 
     display as text "Estimates compared: " as result `"`cmd'"' as text " against " as result `"`cmd_ref'"' ///
@@ -2026,10 +2026,14 @@ end
 mata:
 real scalar _driftcheck_cond(real matrix V)
 {
-    real colvector ev
+    real colvector ev, keep
     real scalar lo
     if (rows(V) == 0) return(.)
-    ev = symeigenvalues(V)'
+    // terms with zero variance (base levels, omitted terms) carry no
+    // information; their zero eigenvalues come back as round-off
+    keep = selectindex(diagonal(V) :> 0)
+    if (rows(keep) == 0) return(.)
+    ev = symeigenvalues(V[keep, keep])'
     ev = select(ev, ev :> 0)
     if (rows(ev) == 0) return(.)
     lo = min(ev)
