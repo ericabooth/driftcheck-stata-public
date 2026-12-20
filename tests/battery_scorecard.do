@@ -1514,8 +1514,9 @@ assert v8[3] == "stops=1" & v9[3] == "stop"
 * Test scorecard-32: errors from the merge and from margin()
 * ==============================================================================
 * verifies: id missing in the reference 111, reference not unique 459, no
-* matching rows (all reference rows missing now, so r(9)), numeric id against
-* string id 106, margin() 109
+* matching rows (labels mode stops with r(2000) as driftcheck labels does;
+* values mode counts every reference row as missing, so r(9)), numeric id
+* against string id 106, margin() 109
 display as text "{hline 70}"
 display as text "TEST scorecard-32: merge and margin errors"
 import delimited using rerun.csv, clear varnames(1) stringcols(2)
@@ -1529,12 +1530,11 @@ driftcheck freeze using dup_ref, replace
 import delimited using rerun.csv, clear varnames(1) stringcols(2)
 capture driftcheck barrier using dup_ref, id(id) minagree(0.5)
 assert _rc == 459
-* no row of the reference in memory: every reference row counts as missing
+* no row of the reference in memory: labels mode stops with r(2000), the
+* code driftcheck labels and the help give when no rows match
 replace id = id + 1000
 capture driftcheck barrier using key_ref, id(id) minagree(0.5) saving(sc.dta, replace)
-assert _rc == 9
-scrow sc.dta "Agreement"
-assert substr(`"`r(result)'"', 1, 21) == "0 of 20 same (0.0%; C"
+assert _rc == 2000
 clear
 set obs 5
 generate id = _n + 1000

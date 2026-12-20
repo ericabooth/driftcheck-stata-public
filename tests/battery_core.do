@@ -719,13 +719,12 @@ rcof `"driftcheck labels barrier using key_edit, id(id) minagree(0.5)"' == 9
 rcof `"driftcheck labels barrier using key_edit, id(id) minagree(0.5) nostop allowunsigned"' == 9
 datasignature
 assert "`r(datasignature)'" == "`s0'"
-* the scorecard reports the same two cases as stops
-driftcheck scorecard barrier using key_plain, id(id) minagree(0.5) nostop
-assert r(stops) == 1
+* the scorecard stops on the same two cases, with nostop too (the help: an
+* edited reference still stops the run; see also scorecard-20)
+rcof `"driftcheck scorecard barrier using key_plain, id(id) minagree(0.5) nostop"' == 9
 driftcheck scorecard barrier using key_plain, id(id) minagree(0.5) nostop allowunsigned
 assert r(stops) == 0
-driftcheck scorecard barrier using key_edit, id(id) minagree(0.5) nostop allowunsigned
-assert r(stops) == 1
+rcof `"driftcheck scorecard barrier using key_edit, id(id) minagree(0.5) nostop allowunsigned"' == 9
 rcof `"driftcheck scorecard barrier using key_edit, id(id) minagree(0.5) allowunsigned"' == 9
 
 * ==============================================================================

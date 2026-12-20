@@ -953,6 +953,8 @@ program define _driftcheck_values, rclass
                 local ++nwarn
             }
             return scalar p_heap = `pheap'
+            return scalar heap_now = `hn'/`nd'
+            return scalar heap_ref = `hr'/`ndr'
         }
         * the final-digit and first-digit tests warn only when the values now
         * depart and the reference values did not
@@ -975,6 +977,7 @@ program define _driftcheck_values, rclass
                 local ++nwarn
             }
             return scalar p_lastdigit = `pl_now'
+            return scalar p_lastdigit_ref = `pl_ref'
         }
         quietly summarize `var' if _merge == 3 & `var' > 0, meanonly
         local okn = r(N) >= 50 & r(min) > 0 & log10(r(max)) - log10(r(min)) >= 2
@@ -1005,6 +1008,7 @@ program define _driftcheck_values, rclass
                 local ++nwarn
             }
             return scalar p_benford = `pb_now'
+            return scalar p_benford_ref = `pb_ref'
         }
     }
     _driftcheck_meta, llm(`"`llm'"') fingerprint(`"`fingerprint'"') temperature(`"`temperature'"') ///
@@ -1887,16 +1891,22 @@ program define _driftcheck_scorecard, rclass
     local o 0
     local nstop 0
     local nwarn 0
+    * an edited or unsigned reference stops the run even with nostop
+    local refstop 0
 
     * reference integrity
     if `changed' {
         post `post' (`++o') ("Reference file") ("edited after it was frozen") ("stop")
         local ++nstop
+        local refstop 1
     }
     else if !`signed' {
         local st = cond("`allowunsigned'" == "", "stop", "warn")
         post `post' (`++o') ("Reference file") ("no data signature; edits cannot be detected") ("`st'")
-        if "`st'" == "stop" local ++nstop
+        if "`st'" == "stop" {
+            local ++nstop
+            local refstop 1
+        }
         else local ++nwarn
     }
     else post `post' (`++o') ("Reference file") ("unchanged since `r_frozen'") ("pass")
@@ -1925,6 +1935,7 @@ program define _driftcheck_scorecard, rclass
             local ac1 = r(ac1)
             local psm = r(p_sm)
             local chg = r(changed)
+            local lscal : r(scalars)
             foreach x in p_low p_high gold_now gold_ref agree_holdout agree_working canary_failed margin_p brier_now brier_ref {
                 capture local `x' = r(`x')
                 if "``x''" == "" local `x' .
@@ -1962,31 +1973,35 @@ program define _driftcheck_scorecard, rclass
                 post `post' (`++o') ("Accuracy on gold answers") ("now " + strofreal(`gold_now', "%5.3f") + ", reference " + strofreal(`gold_ref', "%5.3f")) ("`st'")
                 if "`st'" == "warn" local ++nwarn
             }
-            else post `post' (`++o') ("Accuracy on gold answers") ("not checked; add gold()") ("-")
+            else post `post' (`++o') ("Accuracy on gold answers") (cond("`gold'" == "", "not checked; add gold()", "not checked; no rows with a gold answer")) ("-")
             if `agree_holdout' < . {
                 local st = cond(`agree_working' - `agree_holdout' > `gap', "warn", "pass")
                 post `post' (`++o') ("Sealed holdout") ("holdout " + strofreal(`agree_holdout', "%5.3f") + ", other rows " + strofreal(`agree_working', "%5.3f")) ("`st'")
                 if "`st'" == "warn" local ++nwarn
             }
-            else post `post' (`++o') ("Sealed holdout") ("not checked; add holdout()") ("-")
+            else post `post' (`++o') ("Sealed holdout") (cond("`holdout'" == "", "not checked; add holdout()", "not checked; needs holdout rows and other rows")) ("-")
             if `canary_failed' < . {
                 local st = cond(`canary_failed' > 0, "warn", "pass")
                 post `post' (`++o') ("Canary rows") ("`canary_failed' failed") ("`st'")
                 if "`st'" == "warn" local ++nwarn
             }
-            else post `post' (`++o') ("Canary rows") ("not checked; add canary()") ("-")
+            else post `post' (`++o') ("Canary rows") (cond("`canary'" == "", "not checked; add canary()", "not checked; no canary rows")) ("-")
             if `margin_p' < . {
                 local st = cond(`margin_p' < `alpha', "warn", "pass")
                 post `post' (`++o') ("Less sure of same answers?") ("signed-rank p = " + strofreal(`margin_p', "%5.3f")) ("`st'")
                 if "`st'" == "warn" local ++nwarn
             }
-            else post `post' (`++o') ("Less sure of same answers?") ("not checked; add margin()") ("-")
+            else if `: list posof "margin_p" in lscal' {
+                * the test ran, but every margin on the same answers is unchanged
+                post `post' (`++o') ("Less sure of same answers?") ("margins unchanged") ("pass")
+            }
+            else post `post' (`++o') ("Less sure of same answers?") (cond("`margin'" == "", "not checked; add margin()", "not checked; needs more than 5 same answers")) ("-")
             if `brier_now' < . {
                 local st = cond(`brier_now' > `brier_ref' + 0.05, "warn", "pass")
                 post `post' (`++o') ("Calibration (Brier)") ("now " + strofreal(`brier_now', "%6.4f") + ", reference " + strofreal(`brier_ref', "%6.4f")) ("`st'")
                 if "`st'" == "warn" local ++nwarn
             }
-            else post `post' (`++o') ("Calibration (Brier)") ("not checked; add prob() and gold()") ("-")
+            else post `post' (`++o') ("Calibration (Brier)") (cond("`prob'" != "" & "`gold'" != "", "not checked; no rows with a gold answer", "not checked; add prob() and gold()")) ("-")
         }
         else {
             local dopt = cond(`digits' >= 0, "digits(`digits')", "")
@@ -1995,7 +2010,7 @@ program define _driftcheck_scorecard, rclass
             local N = r(N)
             local nf = r(outside) + r(missing)
             local maxd = r(maxdiff)
-            foreach x in p_heap p_lastdigit p_benford {
+            foreach x in p_heap p_lastdigit p_benford heap_now heap_ref p_lastdigit_ref p_benford_ref {
                 capture local `x' = r(`x')
                 if "``x''" == "" local `x' .
             }
@@ -2005,12 +2020,16 @@ program define _driftcheck_scorecard, rclass
             foreach x in heap lastdigit benford {
                 local lab = cond("`x'" == "heap", "More values end in 0 or 5?", cond("`x'" == "lastdigit", "Final digits even?", "First digits fit Benford?"))
                 if `p_`x'' < . {
-                    local st = cond(`p_`x'' < `alpha', "warn", "pass")
+                    * the rule of driftcheck values: more values end in 0 or 5 now, or
+                    * the digits depart now and did not in the reference
+                    if "`x'" == "heap" local dep = `heap_now' > `heap_ref'
+                    else local dep = `p_`x'_ref' >= `alpha'
+                    local st = cond(`p_`x'' < `alpha' & `dep', "warn", "pass")
                     post `post' (`++o') ("`lab'") ("p = " + strofreal(`p_`x'', "%5.3f")) ("`st'")
                     if "`st'" == "warn" local ++nwarn
                 }
                 else {
-                    local why = cond(`digits' < 0, "add digits()", cond("`x'" == "lastdigit", "needs 30 or more values", "needs 50 or more positive values spanning 100-fold"))
+                    local why = cond(`digits' < 0, "add digits()", cond("`x'" == "heap", "no values to compare", cond("`x'" == "lastdigit", "needs 30 or more values", "needs 50 or more positive values spanning 100-fold")))
                     post `post' (`++o') ("`lab'") ("not checked; `why'") ("-")
                 }
             }
@@ -2022,12 +2041,15 @@ program define _driftcheck_scorecard, rclass
             local prompt `"`r(hash)'"'
         }
         local given 0
+        local compared 0
         foreach c in llm fingerprint temperature seed prompt {
             if `"``c''"' != "" local ++given
+            if `"``c''"' != "" & `"`r_`c''"' != "" local ++compared
             if `"``c''"' != "" & `"`r_`c''"' != "" & `"``c''"' != `"`r_`c''"' local diffs "`diffs' `c'"
         }
         local diffs = strtrim("`diffs'")
         if `given' == 0 post `post' (`++o') ("LLM settings") ("not checked; add llm(), prompt()") ("-")
+        else if `compared' == 0 post `post' (`++o') ("LLM settings") ("not checked; none stored at freeze") ("-")
         else if "`diffs'" == "" post `post' (`++o') ("LLM settings") ("same as at freeze") ("pass")
         else {
             post `post' (`++o') ("LLM settings") ("changed: `diffs'") ("warn")
@@ -2051,7 +2073,7 @@ program define _driftcheck_scorecard, rclass
             * take as many words as fit in 37 columns
             local piece ""
             gettoken w rest2 : rest, parse(" ")
-            while `"`w'"' != "" & strlen(`"`piece' `w'"') <= 38 {
+            while `"`w'"' != "" & strlen(strtrim(`"`piece' `w'"')) <= 37 {
                 local piece = strtrim(`"`piece' `w'"')
                 local rest `"`rest2'"'
                 gettoken w rest2 : rest, parse(" ")
@@ -2086,7 +2108,7 @@ program define _driftcheck_scorecard, rclass
     if `"`log'"' != "" {
         _driftcheck_ledger `"`log'"' "scorecard `var'" `"`r_base'"' `"`llm'"' `"`fingerprint'"' . "stops=`nstop'" "`st'" "warnings=`nwarn'"
     }
-    if `nstop' & "`stop'" == "" {
+    if `nstop' & ("`stop'" == "" | `refstop') {
         display as error "driftcheck stops: `nstop' check(s) failed; driftcheck `mode' shows the rows"
         exit 9
     }
