@@ -298,7 +298,8 @@ now.
 
 {phang}
 {cmd:saving(}{it:file}[{cmd:, replace}]{cmd:)} for {cmd:labels} saves one row
-per id with the reference answer ({it:varname}{cmd:_ref}), the answer now,
+per id with the reference answer ({it:varname}{cmd:_ref}; a {it:varname}
+longer than 28 characters is cut to its first 28 before {cmd:_ref}), the answer now,
 and {cmd:status}.  For the scorecard it saves the table.
 
 {phang}
@@ -709,7 +710,9 @@ Results stay in {cmd:r()} after a stop, so {cmd:return list} shows them.
 {pstd}{cmd:driftcheck values}: {cmd:r(N)}, {cmd:r(within)}, {cmd:r(outside)},
 {cmd:r(missing)}, {cmd:r(new)}, {cmd:r(maxdiff)}, {cmd:r(tolerance)},
 {cmd:r(warnings)}, and with {cmd:digits()}, {cmd:r(p_heap)},
-{cmd:r(p_lastdigit)}, {cmd:r(p_benford)}.
+{cmd:r(p_lastdigit)}, {cmd:r(p_benford)}, the same p-values for the reference
+({cmd:r(p_lastdigit_ref)}, {cmd:r(p_benford_ref)}), and the shares of values
+ending in 0 or 5 now and in the reference ({cmd:r(heap_now)}, {cmd:r(heap_ref)}).
 
 {pstd}{cmd:driftcheck estimates}: {cmd:r(N_terms_outside)},
 {cmd:r(N_se_outside)}, {cmd:r(sign_changes)}, {cmd:r(sig_changes)},
