@@ -964,7 +964,9 @@ program define _driftcheck_values, rclass
             foreach w in now ref {
                 local xv = cond("`w'" == "now", "`var'", "`ref'")
                 tempvar fd
-                quietly generate byte `fd' = floor(`xv' / 10^floor(log10(`xv'))) if _merge == 3 & `xv' > 0
+                * first digit from the scientific-notation text: floor(x / 10^floor(log10(x)))
+                * is off by one for values such as 0.3 and 1000 because of rounding
+                quietly generate byte `fd' = real(substr(string(`xv', "%21.15e"), 1, 1)) if _merge == 3 & `xv' > 0 & !missing(`xv')
                 quietly count if !missing(`fd')
                 local nb = r(N)
                 local chi 0
@@ -992,13 +994,28 @@ program define _driftcheck_values, rclass
 
     if `"`saving'"' != "" {
         keep `id' `ref' `var' `diff' `status'
-        rename `ref' `var'_ref
-        rename `diff' difference
-        rename `status' status
-        label variable `var'_ref "value in the frozen reference"
+        * names for the saved columns: <var>_ref, difference and status, each
+        * with leading underscores added if it would clash with an id or the
+        * variable, and <var>_ref shortened to fit 32 characters
+        local taken `id' `var'
+        local refname = substr("`var'", 1, 28) + "_ref"
+        local newnames
+        foreach nm in `refname' difference status {
+            local out `nm'
+            while `: list out in taken' {
+                local out = substr("_`out'", 1, 32)
+            }
+            local taken `taken' `out'
+            local newnames `newnames' `out'
+        }
+        tokenize `newnames'
+        rename `ref' `1'
+        rename `diff' `2'
+        rename `status' `3'
+        label variable `1' "value in the frozen reference"
         label variable `var' "value now"
-        label variable difference "now minus reference"
-        label variable status "within, outside, same (both missing), missing (now), or new row"
+        label variable `2' "now minus reference"
+        label variable `3' "within, outside, same (both missing), missing (now), or new row"
         quietly save `saving'
     }
     restore
