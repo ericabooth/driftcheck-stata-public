@@ -1238,10 +1238,11 @@ program define _driftcheck_weights, rclass
     gettoken first rest : 0, parse(" ,")
     local freeze = "`first'" == "freeze"
     if `freeze' local 0 `"`rest'"'
-    syntax varname(numeric) [if] [in] using/ [, MARGins(varlist) TOLerance(real 1e-6) ///
+    syntax varname(numeric) [if] [in] using/ [, MARGins(varlist numeric) TOLerance(real 1e-6) ///
         ESSdrop(real 0.10) MAXratio(real 2) NOTE(string) REPLACE noSTOP ALLOWUNSigned LOG(string)]
     marksample touse
     local w `varlist'
+    local margins : list uniq margins
     quietly count if `touse' & `w' < 0
     if r(N) {
         display as error "`w' has negative values"
@@ -1253,6 +1254,10 @@ program define _driftcheck_weights, rclass
     local maxw = r(max)
     local p99 = r(p99)
     local cv = r(sd) / r(mean)
+    if `n' == 0 | `sumw' == 0 {
+        display as error "no observations with a positive weight"
+        exit 2000
+    }
     tempvar w2
     quietly generate double `w2' = `w'^2 if `touse'
     quietly summarize `w2', meanonly
@@ -1271,26 +1276,37 @@ program define _driftcheck_weights, rclass
     quietly {
         tempname post
         tempfile shares
-        postfile `post' str32 margin double level share using `"`shares'"'
+        postfile `post' str32 margin double(level share) using `"`shares'"'
+        tempname tot lev shr
+        summarize `w', meanonly
+        scalar `tot' = r(sum)
         foreach m of local margins {
-            levelsof `m', local(levs)
-            summarize `w', meanonly
-            local tot = r(sum)
-            foreach l of local levs {
-                summarize `w' if `m' == `l', meanonly
-                post `post' ("`m'") (`l') (r(sum) / `tot')
+            * group codes, so float codes such as 0.1 match their own rows
+            tempvar g
+            egen long `g' = group(`m')
+            summarize `g', meanonly
+            local ng = r(max)
+            if `ng' == . local ng 0
+            forvalues j = 1/`ng' {
+                summarize `m' if `g' == `j', meanonly
+                scalar `lev' = r(min)
+                summarize `w' if `g' == `j', meanonly
+                scalar `shr' = r(sum) / `tot'
+                post `post' ("`m'") (`lev') (`shr')
             }
+            drop `g'
         }
         postclose `post'
         use `"`shares'"', clear
-        set obs `=_N + 5'
-        replace margin = "_summary" in `=_N-4'/l
-        replace level = _n - (_N - 5) in `=_N-4'/l
-        replace share = `n' in `=_N-4'
-        replace share = `sumw' in `=_N-3'
-        replace share = `ess' in `=_N-2'
-        replace share = `maxw' in `=_N-1'
-        replace share = `cv' in `=_N'
+        set obs `=_N + 6'
+        replace margin = "_summary" in `=_N-5'/l
+        replace level = _n - (_N - 6) in `=_N-5'/l
+        replace share = `n' in `=_N-5'
+        replace share = `sumw' in `=_N-4'
+        replace share = `ess' in `=_N-3'
+        replace share = `maxw' in `=_N-2'
+        replace share = `cv' in `=_N-1'
+        replace share = `p99' in `=_N'
     }
     if `freeze' {
         char _dta[driftcheck_weights] "`w'"
