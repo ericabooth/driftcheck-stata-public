@@ -1,6 +1,7 @@
 # driftcheck
 
-Stata checks for LLM drift. You save a small set of LLM answers that a person
+In running Stata with LLMs as a co-coding partner or fact-checker, you can use Stata to check for or protect against LLM drift. 
+You save a small set of LLM answers that a person
 has checked, as a Stata dataset called the reference. Each time you rerun the
 LLM, or rerun code built on its answers, `driftcheck` compares the new results
 with the reference and stops the do-file when they changed more than reruns of
