@@ -1443,22 +1443,29 @@ program define _driftcheck_code, rclass
         }
         generate long lineno = _n
         replace line = lower(line)
-        * drop comments: whole-line * and //, and trailing //
-        replace line = "" if regexm(strtrim(line), "^(\*|//)")
-        replace line = regexr(line, "[ \t]//.*$", "")
+        * Stata 16 and 17 regex read \t as the letter t, so tabs go in as
+        * the character itself
+        local T = char(9)
+        * drop comments: block comments (across lines too), whole-line *
+        * and //, and trailing //
+        mata: _driftcheck_unblock("line")
+        replace line = "" if regexm(line, "^[ `T']*(\*|//)")
+        replace line = regexr(line, "[ `T']//.*$", "")
         * one flag per kind of statement; a line can carry several (a
         * bootstrap prefix with reps() is both a draw and a reps setting)
         local L line
-        generate str80 seed = regexs(2) if regexm(`L', "(^|[ \t:])set[ \t]+seed[ \t]+([^ \t]+)")
-        generate str20 rng = regexs(1) if regexm(`L', "set[ \t]+rng[ \t]+([a-z0-9]+)")
-        generate str20 ver = regexs(1) if regexm(`L', "^[ \t]*version[ \t]+([0-9.]+)")
+        generate str80 seed = regexs(2) if regexm(`L', "(^|[ `T':])set[ `T']+seed[ `T']+([^ `T']+)")
+        generate str20 rng = regexs(1) if regexm(`L', "set[ `T']+rng[ `T']+([a-z0-9]+)")
+        generate str20 ver = regexs(1) if regexm(`L', "^[ `T']*version[ `T']+([0-9.]+)")
         generate str20 reps = regexs(1) if regexm(`L', "reps\(([0-9]+)\)")
-        local cmds "(^|[^a-z_])(bootstrap|bsample|simulate|permute|jackknife|sample|splitsample|drawnorm|corr2data|bayesmh|mi[ \t]+impute)([ \t,:]|$)"
+        * commands count only where a command starts (line start or after a
+        * prefix colon), so a variable named sample is not a draw
+        local cmds "(^|:)[ `T']*((qui[a-z]*|cap[a-z]*|noi[a-z]*)[ `T']+)*(bootstrap|bsample|simulate|permute|jackknife|sample|splitsample|drawnorm|corr2data|bayesmh|mi[ `T']+impute)([ `T',:]|$)"
         local fns "(^|[^a-z_])(runiform|runiformint|rnormal|rbinomial|rpoisson|rbeta|rgamma|rchi2|rexponential|rlogistic|rt|rhypergeometric|rnbinomial|rweibull)\("
         generate byte draw = regexm(`L', "`cmds'") | regexm(`L', "`fns'") | ///
-            regexm(`L', "(vce\((bootstrap|jackknife)|bayes[ \t]*:)")
+            regexm(`L', "(vce\((bootstrap|jackknife)|bayes[ `T']*:)")
         generate byte pyrandom = regexm(`L', "(np\.random|default_rng|random\.seed|torch\.manual_seed|random\.random)")
-        generate byte sortns = regexm(`L', "^[ \t]*(quietly[ \t]+)?sort[ \t]") & !regexm(`L', "stable")
+        generate byte sortns = regexm(`L', "^[ `T']*(quietly[ `T']+)?sort[ `T']") & !regexm(`L', "stable")
         keep if seed != "" | rng != "" | ver != "" | reps != "" | draw | pyrandom | sortns
     }
     local nseed 0
@@ -1475,7 +1482,6 @@ program define _driftcheck_code, rclass
         local ln = lineno[`i']
         if seed[`i'] != "" {
             local ++nseed
-            local seeds "`seeds' `=seed[`i']'"
             if `firstseed' == . local firstseed `ln'
         }
         if rng[`i'] != ""  local rngs "`rngs' `=rng[`i']'"
@@ -1488,13 +1494,15 @@ program define _driftcheck_code, rclass
         local nsort = `nsort' + sortns[`i']
         local npy = `npy' + pyrandom[`i']
     }
-    local seeds = strtrim("`seeds'")
+    * seeds are kept as written: a seed given by a macro (set seed `s')
+    * stays macro text, so it goes through Mata and macval(), never expanded
+    mata: _driftcheck_seedlist("seed", "seeds")
     local rngs = strtrim("`rngs'")
     local vers = strtrim("`vers'")
     local reps = strtrim("`reps'")
     mata: st_local("dbase", pathbasename(st_local("dofile")))
     display as text `"Do-file: {res}`dbase'{txt} (`=substr("`hash'", 1, 16)'...)"'
-    display as text "  set seed:           " as result cond("`seeds'" == "", "none", "`seeds'")
+    display as text "  set seed:           " as result cond(`"`macval(seeds)'"' == "", "none", `"`macval(seeds)'"')
     display as text "  set rng:            " as result cond("`rngs'" == "", "not set (Stata's default for the version in force)", "`rngs'")
     display as text "  version statements: " as result cond("`vers'" == "", "none", "`vers'")
     display as text "  random draws:       " as result `ndraw' as text " lines" ///
@@ -1529,7 +1537,7 @@ program define _driftcheck_code, rclass
         quietly {
             clear
             set obs 1
-            generate str2045 seeds = "`seeds'"
+            generate str2045 seeds = `"`macval(seeds)'"'
             generate str244 rng = "`rngs'"
             generate str244 versions = "`vers'"
             generate str244 reps = "`reps'"
@@ -1560,18 +1568,18 @@ program define _driftcheck_code, rclass
         if "`h_ref'" != "`hash'" display as text "  the do-file's text changed since the reference was frozen"
         else display as text "  the do-file's text is unchanged since the reference was frozen"
         foreach x in s g v r {
-            local cur = cond("`x'" == "s", "`seeds'", cond("`x'" == "g", "`rngs'", cond("`x'" == "v", "`vers'", "`reps'")))
+            local cur = cond("`x'" == "s", `"`macval(seeds)'"', cond("`x'" == "g", "`rngs'", cond("`x'" == "v", "`vers'", "`reps'")))
             local lab = cond("`x'" == "s", "set seed", cond("`x'" == "g", "set rng", cond("`x'" == "v", "version", "reps()")))
-            if "``x'_ref'" != "`cur'" {
-                display as text "  " as result "`lab'" as text " changed: " as result cond("``x'_ref'" == "", "none", "``x'_ref'") ///
-                    as text " in the reference, " as result cond("`cur'" == "", "none", "`cur'") as text " now"
+            if `"`macval(`x'_ref)'"' != `"`macval(cur)'"' {
+                display as text "  " as result "`lab'" as text " changed: " as result cond(`"`macval(`x'_ref)'"' == "", "none", `"`macval(`x'_ref)'"') ///
+                    as text " in the reference, " as result cond(`"`macval(cur)'"' == "", "none", `"`macval(cur)'"') as text " now"
                 if inlist("`x'", "s", "g") local fail 1
                 else local ++nwarn
             }
         }
     }
     if `ndraw' & `nseed' == 0 local fail 1
-    return local seeds "`seeds'"
+    return local seeds `"`macval(seeds)'"'
     return local rng "`rngs'"
     return local versions "`vers'"
     return local reps "`reps'"
@@ -1580,7 +1588,7 @@ program define _driftcheck_code, rclass
     return scalar warnings = `nwarn'
     local st = cond(`fail', "stop", cond(`nwarn', "warn", "pass"))
     if `"`log'"' != "" {
-        _driftcheck_ledger `"`log'"' "code" `"`dbase'"' "" "" `ndraw' "seeds=`seeds'" "`st'" "rng=`rngs' version=`vers' reps=`reps'"
+        _driftcheck_ledger `"`log'"' "code" `"`dbase'"' "" "" `ndraw' `"seeds=`macval(seeds)'"' "`st'" "rng=`rngs' version=`vers' reps=`reps'"
     }
     if `fail' {
         if "`stop'" == "" {
@@ -2109,6 +2117,70 @@ void _driftcheck_readlines(string scalar fn)
     st_addobs(rows(L))
     v = st_addvar("strL", "line")
     if (rows(L)) st_sstore(., v, L)
+}
+
+// blank out block comments (slash-star to star-slash) in a string variable,
+// across lines and nested as Stata allows; a // comment or a whole-line *
+// comment hides a block opener that follows it
+void _driftcheck_unblock(string scalar var)
+{
+    string colvector L
+    string scalar s, out
+    string scalar op, cl
+    real scalar i, d, p, q, c
+    op = "/" + "*"
+    cl = "*" + "/"
+    L = st_sdata(., var)
+    d = 0
+    for (i = 1; i <= rows(L); i++) {
+        s = L[i]
+        out = ""
+        if (d == 0 & regexm(s, "^[ " + char(9) + "]*\*")) continue
+        while (s != "") {
+            p = strpos(s, op)
+            if (d == 0) {
+                c = regexm(s, "(^|[ " + char(9) + "])//") ? strpos(s, regexs(0)) : 0
+                if (p == 0 | (c > 0 & c < p)) {
+                    out = out + s
+                    s = ""
+                }
+                else {
+                    out = out + substr(s, 1, p - 1) + " "
+                    s = substr(s, p + 2, .)
+                    d = 1
+                }
+            }
+            else {
+                q = strpos(s, cl)
+                if (p == 0 & q == 0) s = ""
+                else if (p > 0 & (q == 0 | p < q)) {
+                    d++
+                    s = substr(s, p + 2, .)
+                }
+                else {
+                    d--
+                    s = substr(s, q + 2, .)
+                }
+            }
+        }
+        L[i] = out
+    }
+    st_sstore(., var, L)
+}
+
+// the non-empty values of a string variable, space separated, into a local
+// macro, with no macro expansion on the way
+void _driftcheck_seedlist(string scalar var, string scalar mac)
+{
+    string colvector S
+    real scalar i
+    string scalar out
+    S = st_sdata(., var)
+    out = ""
+    for (i = 1; i <= rows(S); i++) {
+        if (S[i] != "") out = out + (out == "" ? "" : " ") + S[i]
+    }
+    st_local(mac, out)
 }
 
 void _driftcheck_splitlast(string scalar line)
