@@ -252,7 +252,8 @@ program define _driftcheck_idtext, rclass
 end
 
 * the reference, merged with the data in memory on id(); variables named in
-* extra are brought from the reference as _dcr_<name>
+* extra are brought from the reference as _dcr1, _dcr2, ... in the order
+* listed (numbered, not prefixed, so names of any length work)
 program define _driftcheck_merge, rclass
     args file id var ref extra
     tempfile cur
@@ -290,8 +291,9 @@ program define _driftcheck_merge, rclass
     }
     keep `id' `var' `extra'
     rename `var' `ref'
+    local j 0
     foreach v of local extra {
-        rename `v' _dcr_`v'
+        rename `v' _dcr`++j'
     }
     tempfile reff
     quietly save `"`reff'"'
@@ -320,9 +322,10 @@ program define _driftcheck_ci, rclass
     quietly cii proportions `N' `k', exact level(`level')
     return scalar elb = r(lb)
     return scalar eub = r(ub)
-    local lev1 = 100 - 2*(100 - `level')
-    quietly cii proportions `N' `k', exact level(`lev1')
-    return scalar diffub = 1 - r(lb)
+    * one-sided exact (Clopper-Pearson) bound computed directly, so any
+    * level() that cilevel accepts works (no doubled level passed to cii)
+    if `k' == 0 return scalar diffub = 1
+    else return scalar diffub = invbinomial(`N', `N' - `k', (100 - `level') / 100)
 end
 
 * ===========================================================================
@@ -481,7 +484,16 @@ program define _driftcheck_labels, rclass
 
     preserve
     tempvar ref
-    _driftcheck_merge `"`using'"' "`id'" `var' `ref' "`gold' `holdout' `canary' `margin' `prob'"
+    * a variable may be named in more than one option: bring it over once
+    local extras `gold' `holdout' `canary' `margin' `prob'
+    local extras : list uniq extras
+    _driftcheck_merge `"`using'"' "`id'" `var' `ref' "`extras'"
+    foreach o in gold holdout canary margin prob {
+        if "``o''" != "" {
+            local j : list posof "``o''" in extras
+            local r`o' _dcr`j'
+        }
+    }
     local changed = r(changed)
     local signed = r(signed)
     foreach c in llm fingerprint temperature seed prompt band_var band_p band_min band_max band_R base {
@@ -523,7 +535,8 @@ program define _driftcheck_labels, rclass
 
     quietly count if _merge != 1
     local N = r(N)
-    if `N' == 0 {
+    quietly count if _merge == 3
+    if r(N) == 0 {
         restore
         display as error "no rows of the reference match the rows in memory on id()"
         exit 2000
@@ -636,14 +649,14 @@ program define _driftcheck_labels, rclass
     local stopwhy ""
     if "`gold'" != "" {
         tempvar g
-        if `isstr' quietly generate byte `g' = trim(_dcr_`gold') != ""
-        else       quietly generate byte `g' = !missing(_dcr_`gold')
+        if `isstr' quietly generate byte `g' = trim(`rgold') != ""
+        else       quietly generate byte `g' = !missing(`rgold')
         quietly count if `g' & _merge == 3
         local ng = r(N)
         if `ng' {
-            quietly count if `g' & _merge == 3 & `var' == _dcr_`gold' & !`mnew'
+            quietly count if `g' & _merge == 3 & `var' == `rgold' & !`mnew'
             local gold_now = r(N) / `ng'
-            quietly count if `g' & _merge == 3 & `ref' == _dcr_`gold' & !`mref'
+            quietly count if `g' & _merge == 3 & `ref' == `rgold' & !`mref'
             local gold_ref = r(N) / `ng'
             display as text _n "Checked answers (gold), `ng' rows:"
             display as text "  reference matches gold: " as result %5.3f `gold_ref'
@@ -652,8 +665,8 @@ program define _driftcheck_labels, rclass
             return scalar gold_ref = `gold_ref'
             if "`prob'" != "" {
                 tempvar bn br
-                quietly generate double `bn' = (`prob' - (`var' == _dcr_`gold'))^2 if `g' & _merge == 3 & !missing(`prob')
-                quietly generate double `br' = (_dcr_`prob' - (`ref' == _dcr_`gold'))^2 if `g' & _merge == 3 & !missing(_dcr_`prob')
+                quietly generate double `bn' = (`prob' - (`var' == `rgold'))^2 if `g' & _merge == 3 & !missing(`prob')
+                quietly generate double `br' = (`rprob' - (`ref' == `rgold'))^2 if `g' & _merge == 3 & !missing(`rprob')
                 quietly summarize `bn', meanonly
                 local brier_now = r(mean)
                 quietly summarize `br', meanonly
@@ -666,14 +679,14 @@ program define _driftcheck_labels, rclass
         }
     }
     if "`holdout'" != "" {
-        quietly count if _merge == 3 & _dcr_`holdout' == 1
+        quietly count if _merge == 3 & `rholdout' == 1
         local nh = r(N)
-        quietly count if _merge == 3 & _dcr_`holdout' != 1
+        quietly count if _merge == 3 & `rholdout' != 1
         local nw = r(N)
         if `nh' & `nw' {
-            quietly count if _merge == 3 & _dcr_`holdout' == 1 & `status' == "same"
+            quietly count if _merge == 3 & `rholdout' == 1 & `status' == "same"
             local ah = r(N) / `nh'
-            quietly count if _merge == 3 & _dcr_`holdout' != 1 & `status' == "same"
+            quietly count if _merge == 3 & `rholdout' != 1 & `status' == "same"
             local aw = r(N) / `nw'
             display as text _n "Sealed holdout: agreement " as result %5.3f `ah' as text " on `nh' holdout rows, " ///
                 as result %5.3f `aw' as text " on the other `nw'"
@@ -687,9 +700,9 @@ program define _driftcheck_labels, rclass
         }
     }
     if "`canary'" != "" {
-        quietly count if _merge == 3 & _dcr_`canary' == 1
+        quietly count if _merge != 1 & `rcanary' == 1
         local nc = r(N)
-        quietly count if _merge == 3 & _dcr_`canary' == 1 & `status' != "same"
+        quietly count if _merge != 1 & `rcanary' == 1 & `status' != "same"
         local ncf = r(N)
         if `nc' {
             display as text _n "Canary rows: " as result `nc' as text ", failed " as result `ncf'
@@ -709,14 +722,14 @@ program define _driftcheck_labels, rclass
             exit 109
         }
         tempvar dm
-        quietly generate double `dm' = `margin' - _dcr_`margin' if _merge == 3 & `status' == "same"
+        quietly generate double `dm' = `margin' - `rmargin' if _merge == 3 & `status' == "same"
         quietly summarize `margin' if _merge == 3 & `status' == "same", detail
         local mnow = r(p50)
-        quietly summarize _dcr_`margin' if _merge == 3 & `status' == "same", detail
+        quietly summarize `rmargin' if _merge == 3 & `status' == "same", detail
         local mref = r(p50)
         quietly count if !missing(`dm')
         if r(N) > 5 {
-            quietly signrank `margin' = _dcr_`margin' if !missing(`dm')
+            quietly signrank `margin' = `rmargin' if !missing(`dm')
             local zm = r(z)
             local pm = normal(`zm')
             display as text _n "Margins on unchanged answers: median " as result %6.3f `mref' ///
@@ -738,9 +751,11 @@ program define _driftcheck_labels, rclass
 
     if `"`saving'"' != "" {
         keep `id' `ref' `var' `status'
-        rename `ref' `var'_ref
+        * <var>_ref, shortened to fit 32 characters for long names
+        local refname = substr("`var'", 1, 28) + "_ref"
+        rename `ref' `refname'
         rename `status' status
-        label variable `var'_ref "answer in the frozen reference"
+        label variable `refname' "answer in the frozen reference"
         label variable `var' "answer now"
         label variable status "same, changed, missing (now), or new row"
         quietly save `saving'

@@ -282,7 +282,8 @@ now.
 
 {phang}
 {cmd:saving(}{it:file}[{cmd:, replace}]{cmd:)} for {cmd:labels} saves one row
-per id with the reference answer ({it:varname}{cmd:_ref}), the answer now,
+per id with the reference answer ({it:varname}{cmd:_ref}; a {it:varname}
+longer than 28 characters is cut to its first 28 before {cmd:_ref}), the answer now,
 and {cmd:status}.  For the scorecard it saves the table.
 
 {phang}
