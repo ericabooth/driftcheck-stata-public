@@ -1,39 +1,49 @@
 # driftcheck
 
-Freeze answers and results once, then stop any run that drifts from them,
-for Stata 16.0+.
+Freeze answers and results once, then stop any run that drifts from them.
+For Stata 16 or newer with Python set up.
 
 `driftcheck` keeps a fixed answer key and checks each new run against it.
 You freeze a reference once: the labels an LLM gave a small set of test
-records after a person checked them, or the numbers a calculation produced
-when you verified it by an independent route. Every later run compares its
-answers or numbers with the reference, and the do-file stops with `r(9)`
-when they drift.
+records after a person checked them, the numbers a calculation produced
+when you verified it by an independent route, or the estimates of a model
+you reviewed. Every later run is compared with the reference, and the
+do-file stops with `r(9)` when the answers drift.
+
+Most users need two commands:
 
 - **`driftcheck freeze`** saves the data in memory as the reference, with
-  the date, the Stata release, and a note, and signs it with
-  `datasignature`. The data in memory are not changed.
-- **`driftcheck labels`** compares categorical answers. It reports the share
-  that agree, Cohen's kappa (from official `kap`), and each changed answer
-  (`transport -> other`), and it stops when agreement falls below
-  `minagree()`. By default, any change stops the run.
-- **`driftcheck values`** compares numbers within a tolerance and stops when
-  any value moves outside it or goes missing.
-- **`driftcheck describe`** shows when a reference was frozen, on which Stata
-  release, and whether it was edited afterward.
+  the date, the Stata release, a note, the LLM settings you record, and a
+  `datasignature`.
+- **`driftcheck varname using reference, id()`** prints a scorecard: one row
+  per check, each marked `pass`, `warn`, `stop`, `info`, or `-` (not run,
+  because it needs an option you did not give). `saving()` writes it to
+  Excel, CSV, or a Stata dataset.
 
-Both comparisons check the reference's signature first, so nobody can hide a
-drift by quietly "correcting" the reference.
+When a row says `warn` or `stop`, the subcommands show the detail:
+
+| Subcommand | What it checks |
+| --- | --- |
+| `labels` | categorical answers: agreement with Wilson and exact intervals, kappa, Gwet's AC1, Stuart-Maxwell, a two-sided test against replicate runs, gold answers, a sealed holdout, canary rows, confidence margins, Brier score |
+| `values` | numbers within a tolerance; final-digit, 0-or-5, and Benford checks |
+| `estimates` | coefficients, standard errors, N, log likelihood, convergence, iterations, sign and significance changes, condition number |
+| `weights` | weighted margins, Kish effective sample size, largest weight |
+| `code` | `set seed`, `set rng`, `version`, random draws before the seed, `reps()`, `sort` without `stable` in a do-file |
+| `file` | a downloaded file's SHA-256 hash and size, and whether it is an error page saved under the data file's name |
+| `invariance` | one answer per item across rewordings of a prompt |
+| `power` | how many reference rows a check needs |
+| `verifylog` | whether a driftcheck log was edited |
+| `describe` | what a reference holds, and whether it changed |
 
 ## Why you keep the reference in Stata
 
 When an AI assistant helps with an analysis, the assistant is the part that
 changes. Vendors release new LLMs, retune sampling settings, change the
 system behind an API name that is not pinned to a dated version, and retire
-old versions, often with little notice. The same prompt can return a
-different label next month, and code the assistant rewrites can return a
-different number. The project's own record does not show these changes
-unless something checks for them.
+old versions, sometimes with a few months' notice. The same prompt can
+return a different label next month, and code the assistant rewrites can
+return a different number. The project's own record does not show these
+changes unless something checks for them.
 
 Stata stays the same while the assistant changes. A do-file run under a
 `version` statement gives the same result on the same data years later, a
@@ -41,103 +51,103 @@ Stata stays the same while the assistant changes. A do-file run under a
 `datasignature` shows when someone did. `driftcheck` saves the answer key as
 a signed `.dta` file and adds the comparison to your do-file, so the do-file
 stops on the day a label or number drifts, before the changed value reaches
-a table. The assistant can propose code and labels, and the do-file checks
-them against the reference that a person verified.
+a table.
+
+The signature detects accidental edits, such as a reference saved over by
+mistake. It is a checksum, not a cryptographic seal; for a record that shows
+later edits, add `log()` to each check and confirm the log with
+`driftcheck verifylog`.
 
 ## Install
 
 ```stata
 net install driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/") replace force
+net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/") replace
 help driftcheck
 ```
 
-The two example files below come with the package. `net get` copies them to
-the working directory:
-
-```stata
-net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/") replace
-```
+`net get` copies the two example files to the working directory. driftcheck
+uses Python's standard library for SHA-256 hashes; see `help python` to set
+Python up. No Python packages are needed.
 
 ## Quick start
 
 ```stata
 * twenty case notes and the barrier codes an LLM gave them, checked by hand
 import delimited using driftcheck_key.csv, clear
-driftcheck freeze using key_ref, note("barrier codes checked by hand") replace
+driftcheck freeze using key_ref, note("barrier codes checked by hand") ///
+    llm("gpt-4o-2024-08-06") replace
 
-* a month later the same notes go to the LLM again; compare the new codes
+* a month later the same notes go to the LLM again
 import delimited using driftcheck_rerun.csv, clear
-driftcheck labels barrier using key_ref, id(id) minagree(0.75)
-
-* numbers: freeze a verified result, then check each rerun against it
-sysuse nlsw88, clear
-drop if missing(industry)
-collapse (mean) wage, by(industry)
-driftcheck freeze using wage_ref, note("mean wage, checked against tabstat") replace
-driftcheck values wage using wage_ref, id(industry)
+driftcheck barrier using key_ref, id(id) minagree(0.95) llm("gpt-4o-2024-08-06")
 ```
 
-The `labels` call prints:
+The scorecard:
 
 ```
-Reference: key_ref.dta, unchanged since it was frozen
-  note: barrier codes checked by hand
-Answers compared: 20 rows on id
-  same:        16  (80.0%)
-  changed:      3
-  missing:      1  (answered before, not now)
-  kappa:    0.801
-
-Changed answers (reference -> now):
-      1  other -> none
-      1  other -> schedule
-      1  transport -> other
-
-First changed rows:
-  id 11:  transport -> other
-  id 15:  other -> none
-  id 20:  other -> schedule
-
-Agreement 0.800 meets minagree(0.75).
+driftcheck scorecard: barrier against key_ref.dta (labels)
+-------------------------------------------------------------------------------
+ Check                        | Result                                | Status
+------------------------------+---------------------------------------+--------
+ Reference file               | unchanged since 2026-12-20 09:33      | pass
+ Agreement                    | 16 of 20 same (80.0%; CI 58.4 to      | stop
+                              | 91.9%); minimum 0.950                 |
+ Below replicate runs?        | not checked; freeze with answer() and | -
+                              | replicates()                          |
+ Too stable (cache)?          | not checked; needs replicates()       | -
+ Kappa and AC1                | kappa 0.801, AC1 0.803                | info
+ Changes lean one way?        | Stuart-Maxwell p = 0.558              | pass
+ Change rate, upper bound     | 40.1% (one-sided exact bound)         | info
+ Accuracy on gold answers     | not checked; add gold()               | -
+ Sealed holdout               | not checked; add holdout()            | -
+ Canary rows                  | not checked; add canary()             | -
+ Less sure of same answers?   | not checked; add margin()             | -
+ Calibration (Brier)          | not checked; add prob() and gold()    | -
+ LLM settings                 | same as at freeze                     | pass
+-------------------------------------------------------------------------------
+stop: 1   warn: 0   (- marks a check that needs an option; see help driftcheck)
+driftcheck stops: 1 check(s) failed; driftcheck labels shows the rows
 ```
 
-With the default `minagree(1)`, or any threshold above 0.80, the same call
-stops the do-file with `r(9)`.
+`driftcheck labels barrier using key_ref, id(id) minagree(0.95) nostop`
+then lists the three changed codes and the one missing answer.
 
-## Syntax
+## Choosing the threshold
+
+You must give `minagree()` or freeze the reference with replicate runs.
+Replicate runs are the better choice: run the same LLM version and prompt
+several times when you freeze, and pass the runs to `replicates()`:
 
 ```stata
-driftcheck freeze using filename [, note(text) replace]
-driftcheck labels varname using filename, id(varlist) [minagree(#) nostop list(#) saving(filename[, replace])]
-driftcheck values varname using filename, id(varlist) [tolerance(#) nostop list(#) saving(filename[, replace])]
-driftcheck describe using filename
+driftcheck freeze using key_ref, answer(barrier) replicates(run2 run3 run4) replace
 ```
 
-- `id()`: variables that identify a row in both files.
-- `minagree(#)`: share of reference rows that must agree, 0 to 1; default 1.
-- `tolerance(#)`: a value passes when |now - reference| <= # x
-  max(1, |reference|); default 1e-6.
-- `nostop`: report drift without stopping the do-file. An edited reference
-  still stops the run with `r(9)`.
-- `list(#)`: how many changed rows to list (default 10); for `values`, rows
-  outside the tolerance or missing now.
-- `saving()`: one row per id with the reference value, the current value,
-  and a status.
+driftcheck stores their mean agreement with the frozen answers, p0. A later
+run with k of N rows in agreement is compared with a binomial(N, p0)
+distribution in both directions. If P(X <= k) is below `alpha()`, agreement
+is lower than the LLM's own run-to-run variation makes likely, and the run
+stops. If P(X >= k) is below `alpha()` and p0 < 1, agreement is higher than
+that variation makes likely; identical answers from an LLM that varied at
+freeze often mean the answers came from a cache or a saved file, and
+driftcheck warns.
+
+`driftcheck power` shows what a reference of a given size can detect. With
+20 rows that all agree, change rates up to 13.9% cannot be ruled out
+(one-sided 95% exact bound); with 50 rows, up to 5.8%.
 
 ## Formulas
 
-`driftcheck labels` compares the reference label of each row with the label
-it has now. The share that agree is the number of reference rows whose label
-is unchanged, divided by the number of reference rows; a row with no label
-now counts as a disagreement. Cohen's kappa (from official `kap`) uses only
-the rows labeled in both files:
+The share that agree is the number of reference rows whose answer is
+unchanged, divided by the number of reference rows; a row with no answer now
+counts as a disagreement. Cohen's kappa (from official `kap`) and Gwet's AC1
+use only the rows answered in both files:
 
-$$\kappa = \frac{p_o - p_e}{1 - p_e}, \qquad p_e = \sum_c p^{\text{ref}}_c \, p^{\text{now}}_c$$
+$$\kappa = \frac{p_o - p_e}{1 - p_e}, \quad p_e = \sum_c p^{\text{ref}}_c p^{\text{now}}_c; \qquad \text{AC1} = \frac{p_o - p_e^{\gamma}}{1 - p_e^{\gamma}}, \quad p_e^{\gamma} = \frac{1}{K-1}\sum_c \pi_c (1 - \pi_c)$$
 
-where $p_o$ is the share of those rows that agree, and $p^{\text{ref}}_c$ and
-$p^{\text{now}}_c$ are the shares of those rows with code $c$ in the
-reference and now. In the quick-start example, 16 of 20 rows agree (0.800),
-and kappa on the 19 rows labeled in both is 0.801.
+where $\pi_c$ is the mean of $p^{\text{ref}}_c$ and $p^{\text{now}}_c$ and
+$K$ is the number of codes. In the quick-start example, 16 of 20 rows agree
+(0.800); on the 19 rows answered both times, kappa is 0.801 and AC1 is 0.803.
 
 `driftcheck values` passes a value when
 
@@ -146,36 +156,60 @@ $$\lvert x^{\text{now}}_i - x^{\text{ref}}_i \rvert \le \tau \cdot \max\left(1, 
 where $\tau$ is `tolerance()`. For reference values between -1 and 1 the
 tolerance is an absolute difference; for larger values it is a relative one.
 
-## Stored results
+The Kish effective sample size of weights $w_i$ is $(\sum w_i)^2 / \sum w_i^2$.
 
-| Result | Contents |
-| --- | --- |
-| `r(N)` | reference rows compared |
-| `r(same)`, `r(changed)`, `r(missing)`, `r(new)` | (`labels`) counts by status |
-| `r(agree)`, `r(kappa)`, `r(minagree)` | (`labels`) agreement, Cohen's kappa, threshold |
-| `r(within)`, `r(outside)`, `r(missing)`, `r(new)` | (`values`) counts by status |
-| `r(maxdiff)`, `r(tolerance)` | (`values`) largest absolute difference, tolerance |
-| `r(file)`, `r(frozen)`, `r(note)`, `r(datasignature)` | (`freeze`) what was saved |
-| `r(signed)`, `r(changed)` | (`describe`) whether the file is signed and whether it changed |
+## Related tools
+
+Barrie, Palaiologou, and Törnberg (2024,
+[arXiv:2407.02039](https://arxiv.org/abs/2407.02039)) score how stable LLM
+annotations are across repeated runs and rewordings of a prompt, using
+intercoder reliability statistics, in the Python package `promptstability`.
+driftcheck builds on that core idea, treating replicate runs as a
+reliability baseline, and extends it in five ways:
+
+1. It tests a later run against the baseline in both directions and stops
+   the do-file, so the baseline sets the stop rule.
+2. It compares with a frozen, human-checked reference and gold answers, so
+   change can be told apart from error.
+3. It adds checks for changes that leave overall agreement intact: holdout,
+   canaries, margins, and calibration.
+4. It covers numbers, estimates, weights, random-number settings, and
+   downloaded files as well as labels.
+5. It runs inside Stata, with signed references and a hash-chained log.
+
+Camuffo et al. (2026, [arXiv:2601.02370](https://arxiv.org/abs/2601.02370))
+describe a protocol that freezes a hashed audit set, reruns it item by
+item, and fails a pipeline when kappa falls by a set amount. In R,
+`quallmer` validates LLM coding against human codes; in Python, `pdrift`
+compares outputs with a frozen baseline against a noise floor from
+replicate samples.
 
 ## Testing
 
-`test_driftcheck.do` freezes the example files and `sysuse nlsw88`, then
-checks every count, the kappa against official `kap`, the saved
-comparisons, an edited reference, new and dropped rows, numeric codes, the
-tolerance rule, and the error codes, and it confirms that the data in memory
-are unchanged. Run it in batch from any scratch directory and pass the
-package folder as the argument (`stata-mp -b do test_driftcheck.do "<package folder>"`).
-Stata names the batch log after the last argument, so read
-`<package folder>.log` (for a clone, `driftcheck-stata-public.log`); it ends
-with `ALL DRIFTCHECK TESTS PASSED`. Tested on macOS with Stata 16.1 and
-StataNow 19.5, each with `varabbrev` on and off.
+`test_driftcheck.do` runs 20 tests: every subcommand, the counts, kappa
+against official `kap`, AC1 and the Wilson interval by hand, the
+replicate-run test in both directions, the silent-drift checks, digit
+checks, estimates after a changed sample and changed standard errors,
+weights after broken margins, seeds in do-files, error pages saved as data,
+an edited log, the scorecard's Excel and CSV output, and the error codes.
+Run it in batch from a scratch directory and pass the package folder
+(`stata-mp -b do test_driftcheck.do "<package folder>"`). Stata names the
+log after the last argument; it ends with `ALL DRIFTCHECK TESTS PASSED`.
+Tested on macOS with StataNow 19.5 and Python 3.9, with `varabbrev` on and
+off.
 
 ## Changelog
 
-- 0.1.1 (2026-12-09): help and README corrections: `nostop` still stops on
-  an edited reference, the error codes are listed, and the examples run end
-  to end.
+- 0.2.0 (2026-12-20): the scorecard is the default; new subcommands
+  `estimates`, `weights`, `code`, `file`, `invariance`, `power`, and
+  `verifylog`; `freeze` stores replicate runs and LLM settings; `labels`
+  adds intervals, AC1, Stuart-Maxwell, the two-sided replicate-run test,
+  gold, holdout, canary, margin, and Brier checks; `values` adds digit
+  checks; `log()` writes a hash-chained log. `minagree()` no longer
+  defaults to 1: give it or freeze replicate runs. An unsigned reference
+  stops the run unless `allowunsigned` is given. Python is now required,
+  for SHA-256 hashes.
+- 0.1.1 (2026-12-09): help and README corrections.
 - 0.1.0 (2026-12-09): first release.
 
 ## Author and license

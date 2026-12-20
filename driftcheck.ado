@@ -1,11 +1,21 @@
-*! version 0.1.1  2026-12-09  Eric A. Booth, Sr Researcher, Texas 2036
+*! version 0.2.0  2026-12-20  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
-* version 16.0 suffices: datasignature, merge, kap, and long-standing syntax.
+* version 16.0 suffices for the Stata commands used; Python must be set up
+* (see -help python-), because hashes are SHA-256 computed by Python.
 
 program define driftcheck
     version 16.0
+    capture quietly python query
+    if _rc {
+        display as error "driftcheck needs Stata with Python set up (see {help python}); it uses"
+        display as error "Python to compute SHA-256 hashes of references, prompts, files, and logs"
+        exit 198
+    }
     gettoken sub rest : 0, parse(" ,")
-    if `"`sub'"' == "freeze" {
+    if `"`sub'"' == "" | `"`sub'"' == "scorecard" {
+        _driftcheck_scorecard `macval(rest)'
+    }
+    else if `"`sub'"' == "freeze" {
         _driftcheck_freeze `macval(rest)'
     }
     else if `"`sub'"' == "labels" {
@@ -17,70 +27,113 @@ program define driftcheck
     else if `"`sub'"' == "describe" {
         _driftcheck_describe `macval(rest)'
     }
+    else if `"`sub'"' == "estimates" {
+        _driftcheck_estimates `macval(rest)'
+    }
+    else if `"`sub'"' == "weights" {
+        _driftcheck_weights `macval(rest)'
+    }
+    else if `"`sub'"' == "code" {
+        _driftcheck_code `macval(rest)'
+    }
+    else if `"`sub'"' == "file" {
+        _driftcheck_file `macval(rest)'
+    }
+    else if `"`sub'"' == "invariance" {
+        _driftcheck_invariance `macval(rest)'
+    }
+    else if `"`sub'"' == "power" {
+        _driftcheck_power `macval(rest)'
+    }
+    else if `"`sub'"' == "verifylog" {
+        _driftcheck_verifylog `macval(rest)'
+    }
     else {
-        display as error "type {bf:driftcheck freeze}, {bf:labels}, {bf:values}, or {bf:describe}; see {help driftcheck}"
+        capture confirm variable `sub', exact
+        if !_rc {
+            _driftcheck_scorecard `macval(0)'
+            exit
+        }
+        display as error "unknown subcommand; use scorecard, freeze, labels, values, estimates,"
+        display as error "weights, code, file, invariance, power, verifylog, or describe;"
+        display as error "see {help driftcheck}"
         exit 198
     }
 end
 
-* ---------------------------------------------------------------------------
-* driftcheck freeze: save the data in memory as the reference, signed
-* ---------------------------------------------------------------------------
-program define _driftcheck_freeze, rclass
-    version 16.0
-    syntax using/ [, NOTE(string) REPLACE]
-    if c(N) == 0 {
-        display as error "no observations in memory to freeze"
-        exit 2000
+* ===========================================================================
+* shared helpers
+* ===========================================================================
+
+* SHA-256 of a text string or a file, computed by Python
+program define _driftcheck_hash, rclass
+    args mode what
+    local h ""
+    if "`mode'" == "text" {
+        python: from sfi import Macro; import hashlib; Macro.setLocal("h", hashlib.sha256(Macro.getLocal("what").encode("utf-8")).hexdigest())
     }
-    mata: st_local("sfx", pathsuffix(st_local("using")))
-    if "`sfx'" == "" local using `"`using'.dta"'
-    if "`replace'" == "" {
-        capture confirm new file `"`using'"'
-        if _rc {
-            display as error `"file `using' already exists; a frozen reference is replaced only with the replace option"'
-            exit 602
-        }
+    else {
+        python: from sfi import Macro; import hashlib; f = open(Macro.getLocal("what"), "rb"); Macro.setLocal("h", hashlib.sha256(f.read()).hexdigest()); f.close()
     }
-    local when = string(clock("`c(current_date)' `c(current_time)'", "DMYhms"), "%tcCCYY-NN-DD_HH:MM")
-    local when = subinstr("`when'", "_", " ", 1)
-    local ver "Stata `c(stata_version)'"
-    preserve
-    char _dta[driftcheck_frozen] "`when'"
-    char _dta[driftcheck_stata] "`ver'"
-    char _dta[driftcheck_note] `"`note'"'
-    quietly datasignature set, reset
-    local sig `"`r(datasignature)'"'
-    quietly save `"`using'"', `replace'
-    restore
-    display as text `"Frozen: {res}`=_N'{txt} rows saved to {res}`using'{txt} (`when', `ver')"'
-    if `"`note'"' != "" display as text `"Note: `note'"'
-    return local file `"`using'"'
-    return local frozen "`when'"
-    return local note `"`note'"'
-    return local datasignature `"`sig'"'
+    return local hash "`h'"
+    return local method "sha256"
 end
 
-* ---------------------------------------------------------------------------
-* driftcheck describe: what a reference holds, and whether it changed
-* ---------------------------------------------------------------------------
-program define _driftcheck_describe, rclass
-    version 16.0
-    syntax using/
-    preserve
-    _driftcheck_load `"`using'"' "full"
-    local changed `r(changed)'
-    local signed `r(signed)'
-    local frozen `"`r(frozen)'"'
-    local note `"`r(note)'"'
-    display as text "  rows:      " as result _N
-    display as text "  variables: " as result "`c(k)'"
-    return scalar N = _N
-    return scalar changed = `changed'
-    return scalar signed = `signed'
-    return local frozen `"`frozen'"'
-    return local note `"`note'"'
-    restore
+* the text a prompt() option names: a file's hash if the file exists,
+* otherwise the hash of the text itself
+program define _driftcheck_prompthash, rclass
+    args p
+    if `"`p'"' == "" {
+        return local hash ""
+        exit
+    }
+    capture confirm file `"`p'"'
+    if !_rc _driftcheck_hash file `"`p'"'
+    else    _driftcheck_hash text `"`p'"'
+    return local hash `"`r(hash)'"'
+end
+
+* append one line to a hash-chained log; each line stores the hash of the
+* line before it, so editing or deleting an earlier line breaks the chain
+program define _driftcheck_ledger
+    args logfile sub reference model fingerprint n stat status detail
+    local now = string(clock("`c(current_date)' `c(current_time)'", "DMYhms"), "%tcCCYY-NN-DD_HH:MM:SS")
+    local now = subinstr("`now'", "_", " ", 1)
+    local prev "start"
+    local seq 0
+    capture confirm file `"`logfile'"'
+    if !_rc {
+        tempname fh
+        file open `fh' using `"`logfile'"', read text
+        file read `fh' line
+        while r(eof) == 0 {
+            if substr(`"`macval(line)'"', 1, 1) != "#" & `"`macval(line)'"' != "" {
+                local last `"`macval(line)'"'
+                local ++seq
+            }
+            file read `fh' line
+        }
+        file close `fh'
+        if `seq' > 0 {
+            mata: st_local("prev", tokens(st_local("last"), char(9))[cols(tokens(st_local("last"), char(9)))])
+        }
+    }
+    local ++seq
+    local t = char(9)
+    local body `"`seq'`t'`now'`t'`sub'`t'`reference'`t'`model'`t'`fingerprint'`t'`n'`t'`stat'`t'`status'`t'`detail'`t'`prev'"'
+    _driftcheck_hash text `"`macval(body)'"'
+    local h `"`r(hash)'"'
+    local method `"`r(method)'"'
+    tempname fw
+    capture confirm file `"`logfile'"'
+    if _rc {
+        file open `fw' using `"`logfile'"', write text
+        file write `fw' "# driftcheck log, one line per check; the last field is the SHA-256 of the line, which includes the hash of the line before it" _n
+        file write `fw' "# seq`t'time`t'check`t'reference`t'llm`t'fingerprint`t'n`t'statistic`t'status`t'detail`t'previous`t'hash" _n
+    }
+    else file open `fw' using `"`logfile'"', write text append
+    file write `fw' `"`macval(body)'`t'`h'"' _n
+    file close `fw'
 end
 
 * load a reference, report its provenance, and check its signature
@@ -104,14 +157,26 @@ program define _driftcheck_load, rclass
         capture datasignature confirm
         if _rc local changed 1
     }
+    foreach c in llm fingerprint temperature seed prompt band_var band_p band_min band_max band_R {
+        local `c' : char _dta[driftcheck_`c']
+        return local `c' `"``c''"'
+    }
     mata: st_local("base", pathbasename(st_local("file")))
     if "`how'" == "full" {
-        * describe: where the reference came from
         if "`frozen'" != "" {
             display as text `"Reference: {res}`base'{txt}, frozen `frozen' (`ver')"'
         }
         else display as text `"Reference: {res}`base'{txt} (not made by driftcheck freeze)"'
         if `"`note'"' != "" display as text `"  note:      `note'"'
+        foreach c in llm fingerprint temperature seed prompt {
+            if `"``c''"' != "" display as text "  " %-11s "`c':" `"``c''"'
+        }
+        if "`band_p'" != "" {
+            display as text "  replicate runs: " as result "`band_R'" as text ///
+                " of `band_var', mean agreement " as result %5.3f `band_p' ///
+                as text " (lowest " as result %5.3f `band_min' as text ", highest " ///
+                as result %5.3f `band_max' as text ")"
+        }
         if `changed' {
             display as error "  the reference has changed since it was frozen"
         }
@@ -119,7 +184,6 @@ program define _driftcheck_load, rclass
         else display as text "  signature: none, so edits to the file cannot be detected"
     }
     else if "`how'" == "brief" {
-        * comparisons: the same lines on every run, so logs can be compared
         if `changed' {
             display as error `"Reference: `base' has changed since it was frozen"'
         }
@@ -131,6 +195,43 @@ program define _driftcheck_load, rclass
     return scalar signed = `signed'
     return local frozen `"`frozen'"'
     return local note `"`note'"'
+    return local base `"`base'"'
+end
+
+* stop, unless the user asked to continue; unsigned references are refused
+* unless allowunsigned is given
+program define _driftcheck_refcheck
+    args changed signed allowunsigned
+    if `changed' {
+        display as error "driftcheck stops: the frozen reference was edited after it was frozen"
+        exit 9
+    }
+    if !`signed' & "`allowunsigned'" == "" {
+        display as error "driftcheck stops: the reference has no data signature, so edits to it"
+        display as error "cannot be detected;"
+        display as error "freeze it again with driftcheck freeze, or add the allowunsigned option"
+        exit 9
+    }
+end
+
+* compare the instrument settings given now with those stored at freeze
+program define _driftcheck_meta, rclass
+    syntax [, LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) PROMPT(string) ///
+        R_llm(string) R_fingerprint(string) R_temperature(string) R_seed(string) R_prompt(string)]
+    local nwarn 0
+    if `"`prompt'"' != "" {
+        _driftcheck_prompthash `"`prompt'"'
+        local prompt `"`r(hash)'"'
+    }
+    foreach c in llm fingerprint temperature seed prompt {
+        if `"``c''"' != "" & `"`r_`c''"' != "" & `"``c''"' != `"`r_`c''"' {
+            local what = cond("`c'" == "prompt", "prompt hash", "`c'")
+            display as text "  warning: " as result "`what'" as text " was " as result `"`r_`c''"' ///
+                as text " at freeze and is " as result `"``c''"' as text " now"
+            local ++nwarn
+        }
+    }
+    return scalar nwarn = `nwarn'
 end
 
 * the id of row i as text, using value labels when the id has them
@@ -150,13 +251,19 @@ program define _driftcheck_idtext, rclass
     return local text = strtrim(`"`idtxt'"')
 end
 
-* the reference, merged with the data in memory on id()
+* the reference, merged with the data in memory on id(); variables named in
+* extra are brought from the reference as _dcr_<name>
 program define _driftcheck_merge, rclass
-    args file id var ref
+    args file id var ref extra
     tempfile cur
     quietly save `"`cur'"'
     _driftcheck_load `"`file'"' "brief"
-    local changed = r(changed)
+    foreach r in changed signed {
+        local `r' = r(`r')
+    }
+    foreach c in llm fingerprint temperature seed prompt band_var band_p band_min band_max band_R base {
+        local `c' `"`r(`c')'"'
+    }
     capture confirm variable `var', exact
     if _rc {
         display as error "the reference has no variable named `var'"
@@ -169,33 +276,199 @@ program define _driftcheck_merge, rclass
             exit 111
         }
     }
+    foreach v of local extra {
+        capture confirm variable `v', exact
+        if _rc {
+            display as error "the reference has no variable named `v'"
+            exit 111
+        }
+    }
     capture isid `id'
     if _rc {
         display as error "id() does not identify the rows of the reference uniquely"
         exit 459
     }
-    keep `id' `var'
+    keep `id' `var' `extra'
     rename `var' `ref'
+    foreach v of local extra {
+        rename `v' _dcr_`v'
+    }
     tempfile reff
     quietly save `"`reff'"'
     quietly use `"`cur'"', clear
-    keep `id' `var'
+    local keepnow `id' `var'
+    foreach v of local extra {
+        capture confirm variable `v', exact
+        if !_rc local keepnow `keepnow' `v'
+    }
+    keep `: list uniq keepnow'
     quietly merge 1:1 `id' using `"`reff'"'
     return scalar changed = `changed'
+    return scalar signed = `signed'
+    foreach c in llm fingerprint temperature seed prompt band_var band_p band_min band_max band_R base {
+        return local `c' `"``c''"'
+    }
 end
 
-* ---------------------------------------------------------------------------
+* a proportion with Wilson and exact intervals, and the one-sided exact upper
+* bound on the share that differs
+program define _driftcheck_ci, rclass
+    args N k level
+    quietly cii proportions `N' `k', wilson level(`level')
+    return scalar wlb = r(lb)
+    return scalar wub = r(ub)
+    quietly cii proportions `N' `k', exact level(`level')
+    return scalar elb = r(lb)
+    return scalar eub = r(ub)
+    local lev1 = 100 - 2*(100 - `level')
+    quietly cii proportions `N' `k', exact level(`lev1')
+    return scalar diffub = 1 - r(lb)
+end
+
+* ===========================================================================
+* driftcheck freeze: save the data in memory as the reference, signed
+* ===========================================================================
+program define _driftcheck_freeze, rclass
+    version 16.0
+    syntax using/ [, NOTE(string) REPLACE LLM(string) FINGERprint(string) ///
+        TEMPerature(string) SEED(string) PROMPT(string) ///
+        ANSwer(varname) REPlicates(varlist)]
+    if c(N) == 0 {
+        display as error "no observations in memory to freeze"
+        exit 2000
+    }
+    if ("`replicates'" != "") != ("`answer'" != "") {
+        display as error "replicates() and answer() go together: answer() names the frozen answers,"
+        display as error "replicates() the answers from other runs of the same LLM version"
+        exit 198
+    }
+    mata: st_local("sfx", pathsuffix(st_local("using")))
+    if "`sfx'" == "" local using `"`using'.dta"'
+    if "`replace'" == "" {
+        capture confirm new file `"`using'"'
+        if _rc {
+            display as error `"file `using' already exists;"'
+            display as error "a frozen reference is replaced only with the replace option"
+            exit 602
+        }
+    }
+    local when = string(clock("`c(current_date)' `c(current_time)'", "DMYhms"), "%tcCCYY-NN-DD_HH:MM")
+    local when = subinstr("`when'", "_", " ", 1)
+    local ver "Stata `c(stata_version)'"
+    if `"`prompt'"' != "" {
+        _driftcheck_prompthash `"`prompt'"'
+        local prompt `"`r(hash)'"'
+    }
+
+    * replicate runs: agreement of each run with the frozen answers
+    if "`replicates'" != "" {
+        local isstr = substr("`: type `answer''", 1, 3) == "str"
+        local R 0
+        local sum 0
+        local min 1
+        local max 0
+        local nrow 0
+        foreach r of local replicates {
+            if (substr("`: type `r''", 1, 3) == "str") != `isstr' {
+                display as error "`r' and `answer' must both be strings or both be numeric"
+                exit 109
+            }
+            if `isstr' quietly count if trim(`answer') != ""
+            else       quietly count if !missing(`answer')
+            local nrow = r(N)
+            if `isstr' quietly count if trim(`answer') != "" & `r' == `answer'
+            else       quietly count if !missing(`answer') & `r' == `answer'
+            local a = r(N) / `nrow'
+            local sum = `sum' + `a'
+            local min = min(`min', `a')
+            local max = max(`max', `a')
+            local ++R
+        }
+        local bp = `sum' / `R'
+    }
+
+    preserve
+    char _dta[driftcheck_frozen] "`when'"
+    char _dta[driftcheck_stata] "`ver'"
+    char _dta[driftcheck_note] `"`note'"'
+    foreach c in llm fingerprint temperature seed prompt {
+        char _dta[driftcheck_`c'] `"``c''"'
+    }
+    if "`replicates'" != "" {
+        char _dta[driftcheck_band_var] "`answer'"
+        char _dta[driftcheck_band_p] "`=strofreal(`bp', "%18.0g")'"
+        char _dta[driftcheck_band_min] "`=strofreal(`min', "%18.0g")'"
+        char _dta[driftcheck_band_max] "`=strofreal(`max', "%18.0g")'"
+        char _dta[driftcheck_band_R] "`R'"
+    }
+    quietly datasignature set, reset
+    local sig `"`r(datasignature)'"'
+    quietly save `"`using'"', `replace'
+    restore
+    display as text `"Frozen: {res}`=_N'{txt} rows saved to {res}`using'{txt} (`when', `ver')"'
+    if `"`note'"' != "" display as text `"Note: `note'"'
+    if "`replicates'" != "" {
+        display as text "Replicate runs: " as result "`R'" as text ", mean agreement with `answer' " ///
+            as result %5.3f `bp'
+        display as text "  (lowest " as result %5.3f `min' as text ", highest " as result %5.3f `max' as text ")"
+        return scalar band_p = `bp'
+        return scalar band_min = `min'
+        return scalar band_max = `max'
+        return scalar band_R = `R'
+    }
+    return local file `"`using'"'
+    return local frozen "`when'"
+    return local note `"`note'"'
+    return local datasignature `"`sig'"'
+end
+
+* ===========================================================================
+* driftcheck describe: what a reference holds, and whether it changed
+* ===========================================================================
+program define _driftcheck_describe, rclass
+    version 16.0
+    syntax using/
+    preserve
+    _driftcheck_load `"`using'"' "full"
+    local changed `r(changed)'
+    local signed `r(signed)'
+    local frozen `"`r(frozen)'"'
+    local note `"`r(note)'"'
+    display as text "  rows:      " as result _N
+    display as text "  variables: " as result "`c(k)'"
+    return scalar N = _N
+    return scalar changed = `changed'
+    return scalar signed = `signed'
+    return local frozen `"`frozen'"'
+    return local note `"`note'"'
+    restore
+end
+
+* ===========================================================================
 * driftcheck labels: categorical answers against frozen answers
-* ---------------------------------------------------------------------------
+* ===========================================================================
 program define _driftcheck_labels, rclass
     version 16.0
-    syntax varname using/ , ID(varlist) [MINagree(real 1) LIST(integer 10) noSTOP SAVing(string asis)]
-    if `minagree' < 0 | `minagree' > 1 {
+    syntax varname using/ , ID(varlist) [MINagree(real -1) ALPha(real 0.05) LEVel(cilevel) ///
+        LIST(integer 10) noSTOP SAVing(string asis) ALLOWUNSigned ///
+        GOLD(name) HOLDout(name) CANary(name) GAP(real 0.10) ///
+        MARGin(name) PROB(name) ///
+        LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) PROMPT(string) LOG(string)]
+    if `minagree' != -1 & (`minagree' < 0 | `minagree' > 1) {
         display as error "minagree() must be between 0 and 1"
         exit 198
     }
     if `list' < 0 {
         display as error "list() must be 0 or more"
+        exit 198
+    }
+    if `alpha' <= 0 | `alpha' >= 0.5 {
+        display as error "alpha() must be between 0 and 0.5"
+        exit 198
+    }
+    if "`prob'" != "" & "`gold'" == "" {
+        display as error "prob() needs gold(): the Brier score compares stated probabilities"
+        display as error "with the checked answers"
         exit 198
     }
     local var `varlist'
@@ -208,19 +481,30 @@ program define _driftcheck_labels, rclass
 
     preserve
     tempvar ref
-    _driftcheck_merge `"`using'"' "`id'" `var' `ref'
+    _driftcheck_merge `"`using'"' "`id'" `var' `ref' "`gold' `holdout' `canary' `margin' `prob'"
     local changed = r(changed)
-    if `changed' {
+    local signed = r(signed)
+    foreach c in llm fingerprint temperature seed prompt band_var band_p band_min band_max band_R base {
+        local r_`c' `"`r(`c')'"'
+    }
+    capture noisily _driftcheck_refcheck `changed' `signed' "`allowunsigned'"
+    if _rc {
+        local rc = _rc
         restore
-        display as error "driftcheck stops: the frozen reference was edited after it was frozen"
-        exit 9
+        exit `rc'
+    }
+    if `minagree' == -1 & "`r_band_p'" == "" {
+        restore
+        display as error "set minagree(), or freeze the reference with replicates() so driftcheck can judge"
+        display as error "drift against the LLM's own run-to-run variation"
+        exit 198
     }
     local rstr = substr("`: type `ref''", 1, 3) == "str"
     if `isstr' != `rstr' {
+        restore
         display as error "`var' is a string in one file and numeric in the other"
         exit 109
     }
-    * missing answers: empty strings or missing numbers
     tempvar mnew mref status
     if `isstr' {
         quietly generate byte `mnew' = trim(`var') == "" | _merge == 2
@@ -253,32 +537,71 @@ program define _driftcheck_labels, rclass
     quietly count if `status' == "new row"
     local nnew = r(N)
     local agree = `nsame' / `N'
+    _driftcheck_ci `N' `nsame' `level'
+    local wlb = r(wlb)
+    local wub = r(wub)
+    local elb = r(elb)
+    local eub = r(eub)
+    local diffub = r(diffub)
 
-    * kappa over the rows answered both times, with one coding for both
-    tempvar cnew cref
+    * kappa and Gwet's AC1 over the rows answered both times
+    tempvar cnew cref both
+    quietly generate byte `both' = _merge == 3 & !`mnew' & !`mref'
     if `isstr' {
         tempname lbl
-        quietly encode `ref' if _merge == 3 & !`mnew' & !`mref', generate(`cref') label(`lbl')
-        quietly encode `var' if _merge == 3 & !`mnew' & !`mref', generate(`cnew') label(`lbl')
+        quietly encode `ref' if `both', generate(`cref') label(`lbl')
+        quietly encode `var' if `both', generate(`cnew') label(`lbl')
     }
     else {
-        quietly generate double `cref' = `ref' if _merge == 3 & !`mnew' & !`mref'
-        quietly generate double `cnew' = `var' if _merge == 3 & !`mnew' & !`mref'
+        quietly generate double `cref' = `ref' if `both'
+        quietly generate double `cnew' = `var' if `both'
     }
     local kappa = .
-    quietly count if !missing(`cref', `cnew')
-    if r(N) > 1 {
+    local ac1 = .
+    local p_sm = .
+    quietly count if `both'
+    local nboth = r(N)
+    if `nboth' > 1 {
         capture quietly kap `cref' `cnew'
         if !_rc local kappa = r(kappa)
+        quietly levelsof `cref' if `both', local(c1)
+        quietly levelsof `cnew' if `both', local(c2)
+        local cats : list c1 | c2
+        local K : word count `cats'
+        if `K' > 1 {
+            quietly count if `both' & `cref' == `cnew'
+            local pa = r(N) / `nboth'
+            local pe 0
+            foreach c of local cats {
+                quietly count if `both' & `cref' == `c'
+                local p1 = r(N) / `nboth'
+                quietly count if `both' & `cnew' == `c'
+                local p2 = r(N) / `nboth'
+                local pi = (`p1' + `p2') / 2
+                local pe = `pe' + `pi' * (1 - `pi')
+            }
+            local pe = `pe' / (`K' - 1)
+            local ac1 = (`pa' - `pe') / (1 - `pe')
+            capture quietly symmetry `cref' `cnew' if `both'
+            if !_rc local p_sm = r(p_sm)
+        }
     }
 
+    local ltxt = strofreal(`level', "%9.0g")
     display as text "Answers compared: " as result `N' as text " rows on " as result "`id'"
     display as text "  same:    " as result %6.0f `nsame' as text "  (" ///
-        as result strtrim(string(100*`agree', "%5.1f")) as text "%)"
+        as result strtrim(string(100*`agree', "%5.1f")) as text "%; `ltxt'% CI " ///
+        as result strtrim(string(100*`wlb', "%5.1f")) as text " to " ///
+        as result strtrim(string(100*`wub', "%5.1f")) as text "%, Wilson)"
     display as text "  changed: " as result %6.0f `nchanged'
     display as text "  missing: " as result %6.0f `nmissing' as text "  (answered before, not now)"
     if `nnew' display as text "  new:     " as result %6.0f `nnew' as text "  (rows not in the reference; not compared)"
-    if `kappa' < . display as text "  kappa:   " as result %6.3f `kappa'
+    if `kappa' < . display as text "  kappa:   " as result %6.3f `kappa' as text "    AC1: " as result %6.3f `ac1'
+    if `nchanged' == 0 & `nmissing' == 0 {
+        display as text "  With `N' rows and no changes, change rates up to " as result ///
+            strtrim(string(100*`diffub', "%5.1f")) as text "% cannot be ruled out"
+        display as text "  (one-sided `ltxt'% exact bound)."
+    }
 
     if `nchanged' {
         display as text _n "Changed answers (reference -> now):"
@@ -302,7 +625,116 @@ program define _driftcheck_labels, rclass
                 }
             }
         }
+        if `p_sm' < . & `p_sm' < `alpha' {
+            display as text _n "  warning: the changes lean one way; the shares of the codes differ"
+            display as text "  between the reference and now (Stuart-Maxwell p = " as result %5.3f `p_sm' as text ")"
+        }
     }
+
+    * checks that the overall agreement can hide
+    local nwarn 0
+    local stopwhy ""
+    if "`gold'" != "" {
+        tempvar g
+        if `isstr' quietly generate byte `g' = trim(_dcr_`gold') != ""
+        else       quietly generate byte `g' = !missing(_dcr_`gold')
+        quietly count if `g' & _merge == 3
+        local ng = r(N)
+        if `ng' {
+            quietly count if `g' & _merge == 3 & `var' == _dcr_`gold' & !`mnew'
+            local gold_now = r(N) / `ng'
+            quietly count if `g' & _merge == 3 & `ref' == _dcr_`gold' & !`mref'
+            local gold_ref = r(N) / `ng'
+            display as text _n "Checked answers (gold), `ng' rows:"
+            display as text "  reference matches gold: " as result %5.3f `gold_ref'
+            display as text "  now matches gold:       " as result %5.3f `gold_now'
+            return scalar gold_now = `gold_now'
+            return scalar gold_ref = `gold_ref'
+            if "`prob'" != "" {
+                tempvar bn br
+                quietly generate double `bn' = (`prob' - (`var' == _dcr_`gold'))^2 if `g' & _merge == 3 & !missing(`prob')
+                quietly generate double `br' = (_dcr_`prob' - (`ref' == _dcr_`gold'))^2 if `g' & _merge == 3 & !missing(_dcr_`prob')
+                quietly summarize `bn', meanonly
+                local brier_now = r(mean)
+                quietly summarize `br', meanonly
+                local brier_ref = r(mean)
+                display as text "  Brier score, reference: " as result %6.4f `brier_ref' ///
+                    as text "   now: " as result %6.4f `brier_now' as text "  (lower is better)"
+                return scalar brier_now = `brier_now'
+                return scalar brier_ref = `brier_ref'
+            }
+        }
+    }
+    if "`holdout'" != "" {
+        quietly count if _merge == 3 & _dcr_`holdout' == 1
+        local nh = r(N)
+        quietly count if _merge == 3 & _dcr_`holdout' != 1
+        local nw = r(N)
+        if `nh' & `nw' {
+            quietly count if _merge == 3 & _dcr_`holdout' == 1 & `status' == "same"
+            local ah = r(N) / `nh'
+            quietly count if _merge == 3 & _dcr_`holdout' != 1 & `status' == "same"
+            local aw = r(N) / `nw'
+            display as text _n "Sealed holdout: agreement " as result %5.3f `ah' as text " on `nh' holdout rows, " ///
+                as result %5.3f `aw' as text " on the other `nw'"
+            if `aw' - `ah' > `gap' {
+                display as text "  warning: agreement is higher on the rows used to develop the prompt than on"
+                display as text "  the holdout rows; the prompt may fit the reference rather than the task"
+                local ++nwarn
+            }
+            return scalar agree_holdout = `ah'
+            return scalar agree_working = `aw'
+        }
+    }
+    if "`canary'" != "" {
+        quietly count if _merge == 3 & _dcr_`canary' == 1
+        local nc = r(N)
+        quietly count if _merge == 3 & _dcr_`canary' == 1 & `status' != "same"
+        local ncf = r(N)
+        if `nc' {
+            display as text _n "Canary rows: " as result `nc' as text ", failed " as result `ncf'
+            if `ncf' {
+                display as text "  warning: a canary row has an unambiguous answer and the LLM missed it;"
+                display as text "  the way the LLM follows instructions may have changed"
+                local ++nwarn
+            }
+        }
+        return scalar canary_failed = `ncf'
+    }
+    if "`margin'" != "" {
+        capture confirm numeric variable `margin'
+        if _rc {
+            display as error "margin(): `margin' must be a numeric variable in memory and in the reference"
+            restore
+            exit 109
+        }
+        tempvar dm
+        quietly generate double `dm' = `margin' - _dcr_`margin' if _merge == 3 & `status' == "same"
+        quietly summarize `margin' if _merge == 3 & `status' == "same", detail
+        local mnow = r(p50)
+        quietly summarize _dcr_`margin' if _merge == 3 & `status' == "same", detail
+        local mref = r(p50)
+        quietly count if !missing(`dm')
+        if r(N) > 5 {
+            quietly signrank `margin' = _dcr_`margin' if !missing(`dm')
+            local zm = r(z)
+            local pm = normal(`zm')
+            display as text _n "Margins on unchanged answers: median " as result %6.3f `mref' ///
+                as text " in the reference, " as result %6.3f `mnow' as text " now"
+            if `pm' < `alpha' {
+                display as text "  warning: the LLM is less sure of the same answers than before (one-sided"
+                display as text "  signed-rank p = " as result %5.3f `pm' as text "); answers near the boundary may flip next"
+                local ++nwarn
+            }
+            return scalar margin_p = `pm'
+        }
+    }
+
+    * instrument settings recorded now against those stored at freeze
+    _driftcheck_meta, llm(`"`llm'"') fingerprint(`"`fingerprint'"') temperature(`"`temperature'"') ///
+        seed(`"`seed'"') prompt(`"`prompt'"') r_llm(`"`r_llm'"') r_fingerprint(`"`r_fingerprint'"') ///
+        r_temperature(`"`r_temperature'"') r_seed(`"`r_seed'"') r_prompt(`"`r_prompt'"')
+    local nwarn = `nwarn' + r(nwarn)
 
     if `"`saving'"' != "" {
         keep `id' `ref' `var' `status'
@@ -315,34 +747,76 @@ program define _driftcheck_labels, rclass
     }
     restore
 
+    * the decision: a fixed minimum, the replicate-run test, or both
+    local fail 0
+    local high 0
+    if `minagree' != -1 & `agree' < `minagree' local fail 1
+    if "`r_band_p'" != "" {
+        local p0 = `r_band_p'
+        local plow = cond(`nsame' == 0, binomialp(`N', 0, `p0'), 1 - binomialtail(`N', `nsame' + 1, `p0'))
+        local phigh = binomialtail(`N', `nsame', `p0')
+        display as text _n "Against `r_band_R' replicate runs (mean agreement " as result %5.3f `p0' as text "):"
+        display as text "  chance of agreement this low or lower:  " as result %6.4f `plow'
+        display as text "  chance of agreement this high or higher: " as result %6.4f `phigh'
+        if `plow' < `alpha' local fail 1
+        if `p0' < 1 & `phigh' < `alpha' {
+            display as text "  warning: agreement is higher than the replicate runs make likely; check"
+            display as text "  whether the answers came from a cache or a saved earlier run"
+            local high 1
+            local ++nwarn
+        }
+        return scalar p_low = `plow'
+        return scalar p_high = `phigh'
+        return scalar band_p = `p0'
+    }
+
     return scalar N = `N'
     return scalar same = `nsame'
     return scalar changed = `nchanged'
     return scalar missing = `nmissing'
     return scalar new = `nnew'
     return scalar agree = `agree'
+    return scalar agree_lb = `wlb'
+    return scalar agree_ub = `wub'
+    return scalar agree_lb_exact = `elb'
+    return scalar agree_ub_exact = `eub'
+    return scalar diff_ub = `diffub'
     return scalar kappa = `kappa'
-    return scalar minagree = `minagree'
+    return scalar ac1 = `ac1'
+    return scalar p_sm = `p_sm'
+    return scalar minagree = cond(`minagree' == -1, ., `minagree')
+    return scalar warnings = `nwarn'
+    return scalar too_high = `high'
 
+    local st = cond(`fail', "stop", cond(`nwarn', "warn", "pass"))
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "labels `var'" `"`r_base'"' `"`llm'"' `"`fingerprint'"' `N' ///
+            "agree=`=strofreal(`agree', "%6.4f")'" "`st'" "changed=`nchanged' missing=`nmissing' warnings=`nwarn'"
+    }
     local mtxt = strofreal(`minagree', "%12.0g")
     if substr("`mtxt'", 1, 1) == "." local mtxt "0`mtxt'"
-    if `agree' < `minagree' {
+    if `fail' {
         display as text ""
+        if `minagree' != -1 & `agree' < `minagree' local why "agreement `=strofreal(`agree', "%5.3f")' is below minagree(`mtxt')"
+        else local why "agreement `=strofreal(`agree', "%5.3f")' is lower than the replicate runs make likely"
         if "`stop'" == "" {
-            display as error "driftcheck stops: agreement " %5.3f `agree' " is below minagree(`mtxt')"
+            display as error "driftcheck stops: `why'"
             exit 9
         }
-        display as text "agreement " as result %5.3f `agree' as text " is below minagree(`mtxt'); not stopping (nostop)"
+        display as text "`why'; not stopping (nostop)"
     }
-    else display as text _n "Agreement " as result %5.3f `agree' as text " meets minagree(`mtxt')."
+    else if `minagree' != -1 display as text _n "Agreement " as result %5.3f `agree' as text " meets minagree(`mtxt')."
+    else display as text _n "Agreement " as result %5.3f `agree' as text " is within the replicate runs' variation."
 end
 
-* ---------------------------------------------------------------------------
+* ===========================================================================
 * driftcheck values: numbers against frozen numbers, within a tolerance
-* ---------------------------------------------------------------------------
+* ===========================================================================
 program define _driftcheck_values, rclass
     version 16.0
-    syntax varname(numeric) using/ , ID(varlist) [TOLerance(real 1e-6) LIST(integer 10) noSTOP SAVing(string asis)]
+    syntax varname(numeric) using/ , ID(varlist) [TOLerance(real 1e-6) LIST(integer 10) noSTOP ///
+        SAVing(string asis) ALLOWUNSigned DIGits(integer -1) ALPha(real 0.05) ///
+        LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) PROMPT(string) LOG(string)]
     if `tolerance' < 0 {
         display as error "tolerance() must be 0 or more"
         exit 198
@@ -361,13 +835,19 @@ program define _driftcheck_values, rclass
     tempvar ref
     _driftcheck_merge `"`using'"' "`id'" `var' `ref'
     local changed = r(changed)
-    if `changed' {
+    local signed = r(signed)
+    foreach c in llm fingerprint temperature seed prompt base {
+        local r_`c' `"`r(`c')'"'
+    }
+    capture noisily _driftcheck_refcheck `changed' `signed' "`allowunsigned'"
+    if _rc {
+        local rc = _rc
         restore
-        display as error "driftcheck stops: the frozen reference was edited after it was frozen"
-        exit 9
+        exit `rc'
     }
     capture confirm numeric variable `ref'
     if _rc {
+        restore
         display as error "`var' is a string in the reference"
         exit 109
     }
@@ -425,6 +905,91 @@ program define _driftcheck_values, rclass
         }
     }
 
+    * digit checks: numbers typed or estimated rather than computed tend to end
+    * in 0 or 5 and to favor some final digits
+    local nwarn 0
+    if `digits' >= 0 {
+        tempvar dn dr
+        quietly generate byte `dn' = mod(round(abs(`var') * 10^`digits'), 10) if _merge == 3 & !missing(`var')
+        quietly generate byte `dr' = mod(round(abs(`ref') * 10^`digits'), 10) if _merge == 3 & !missing(`ref')
+        quietly count if !missing(`dn')
+        local nd = r(N)
+        quietly count if inlist(`dn', 0, 5)
+        local hn = r(N)
+        quietly count if !missing(`dr')
+        local ndr = r(N)
+        quietly count if inlist(`dr', 0, 5)
+        local hr = r(N)
+        display as text _n "Final digit at `digits' decimal places, values ending in 0 or 5:"
+        display as text "  reference " as result `hr' as text " of " as result `ndr' as text ", now " ///
+            as result `hn' as text " of " as result `nd'
+        if `nd' & `ndr' {
+            quietly tabi `hr' `=`ndr'-`hr'' \ `hn' `=`nd'-`hn'', exact
+            local pheap = r(p_exact)
+            if `hn'/`nd' > `hr'/`ndr' & `pheap' < `alpha' {
+                display as text "  warning: more values now end in 0 or 5 (Fisher exact p = " as result %5.3f `pheap' ///
+                    as text ");"
+                display as text "  check whether values were rounded or estimated rather than computed"
+                local ++nwarn
+            }
+            return scalar p_heap = `pheap'
+        }
+        * the final-digit and first-digit tests warn only when the values now
+        * depart and the reference values did not
+        if `nd' >= 30 & `ndr' >= 30 {
+            foreach w in now ref {
+                local dv = cond("`w'" == "now", "`dn'", "`dr'")
+                quietly count if !missing(`dv')
+                local e = r(N) / 10
+                local chi 0
+                forvalues d = 0/9 {
+                    quietly count if `dv' == `d'
+                    local chi = `chi' + (r(N) - `e')^2 / `e'
+                }
+                local pl_`w' = chi2tail(9, `chi')
+            }
+            display as text "  final digits evenly spread? p = " as result %5.3f `pl_ref' ///
+                as text " in the reference, " as result %5.3f `pl_now' as text " now"
+            if `pl_now' < `alpha' & `pl_ref' >= `alpha' {
+                display as text "  warning: the final digits now are uneven, and in the reference they were not"
+                local ++nwarn
+            }
+            return scalar p_lastdigit = `pl_now'
+        }
+        quietly summarize `var' if _merge == 3 & `var' > 0, meanonly
+        local okn = r(N) >= 50 & r(min) > 0 & log10(r(max)) - log10(r(min)) >= 2
+        quietly summarize `ref' if _merge == 3 & `ref' > 0, meanonly
+        local okr = r(N) >= 50 & r(min) > 0 & log10(r(max)) - log10(r(min)) >= 2
+        if `okn' & `okr' {
+            foreach w in now ref {
+                local xv = cond("`w'" == "now", "`var'", "`ref'")
+                tempvar fd
+                quietly generate byte `fd' = floor(`xv' / 10^floor(log10(`xv'))) if _merge == 3 & `xv' > 0
+                quietly count if !missing(`fd')
+                local nb = r(N)
+                local chi 0
+                forvalues d = 1/9 {
+                    quietly count if `fd' == `d'
+                    local e = `nb' * log10(1 + 1/`d')
+                    local chi = `chi' + (r(N) - `e')^2 / `e'
+                }
+                local pb_`w' = chi2tail(8, `chi')
+                drop `fd'
+            }
+            display as text "  first digits follow Benford's law? p = " as result %5.3f `pb_ref' ///
+                as text " in the reference, " as result %5.3f `pb_now' as text " now"
+            if `pb_now' < `alpha' & `pb_ref' >= `alpha' {
+                display as text "  warning: the first digits now depart from Benford's law, and in the reference they did not"
+                local ++nwarn
+            }
+            return scalar p_benford = `pb_now'
+        }
+    }
+    _driftcheck_meta, llm(`"`llm'"') fingerprint(`"`fingerprint'"') temperature(`"`temperature'"') ///
+        seed(`"`seed'"') prompt(`"`prompt'"') r_llm(`"`r_llm'"') r_fingerprint(`"`r_fingerprint'"') ///
+        r_temperature(`"`r_temperature'"') r_seed(`"`r_seed'"') r_prompt(`"`r_prompt'"')
+    local nwarn = `nwarn' + r(nwarn)
+
     if `"`saving'"' != "" {
         keep `id' `ref' `var' `diff' `status'
         rename `ref' `var'_ref
@@ -445,7 +1010,13 @@ program define _driftcheck_values, rclass
     return scalar new = `nnew'
     return scalar maxdiff = `maxdiff'
     return scalar tolerance = `tolerance'
+    return scalar warnings = `nwarn'
 
+    local st = cond(`nfail', "stop", cond(`nwarn', "warn", "pass"))
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "values `var'" `"`r_base'"' `"`llm'"' `"`fingerprint'"' `N' ///
+            "maxdiff=`=strofreal(`maxdiff', "%10.0g")'" "`st'" "outside=`nout' missing=`nmissing' warnings=`nwarn'"
+    }
     if `nfail' {
         display as text ""
         if "`stop'" == "" {
@@ -455,4 +1026,1035 @@ program define _driftcheck_values, rclass
         display as text "`nfail' of `N' values drifted; not stopping (nostop)"
     }
     else display as text _n "All `N' values match the reference within tolerance."
+end
+
+* ===========================================================================
+* driftcheck estimates: the last estimation results against frozen ones
+* ===========================================================================
+program define _driftcheck_estimates, rclass
+    version 16.0
+    gettoken first rest : 0, parse(" ,")
+    if "`first'" == "freeze" {
+        _driftcheck_est_freeze `rest'
+        return add
+        exit
+    }
+    syntax using/ [, TOLerance(real 1e-6) SEratio(real 0.10) LEVel(cilevel) LIST(integer 10) ///
+        noSTOP ALLOWUNSigned LOG(string)]
+    if `"`e(cmd)'"' == "" {
+        display as error "no estimation results in memory"
+        exit 301
+    }
+    local cmd `"`e(cmd)'"'
+    local N_now = e(N)
+    local ll_now = cond(missing(e(ll)), ., e(ll))
+    capture local conv_now = e(converged)
+    if "`conv_now'" == "" local conv_now .
+    capture local ic_now = e(ic)
+    if "`ic_now'" == "" local ic_now .
+    tempname b V
+    matrix `b' = e(b)
+    matrix `V' = e(V)
+    local names : colfullnames `b'
+    local k = colsof(`b')
+    mata: st_local("cond_now", strofreal(_driftcheck_cond(st_matrix("`V'")), "%18.0g"))
+
+    preserve
+    quietly {
+        clear
+        set obs `k'
+        generate str244 term = ""
+        generate double b = .
+        generate double se = .
+        local i 0
+        foreach n of local names {
+            local ++i
+            replace term = `"`n'"' in `i'
+            replace b = `b'[1, `i'] in `i'
+            replace se = sqrt(`V'[`i', `i']) in `i'
+        }
+        tempfile cur
+        save `"`cur'"'
+    }
+    _driftcheck_load `"`using'"' "brief"
+    local changed = r(changed)
+    local signed = r(signed)
+    local base `"`r(base)'"'
+    capture noisily _driftcheck_refcheck `changed' `signed' "`allowunsigned'"
+    if _rc {
+        local rc = _rc
+        restore
+        exit `rc'
+    }
+    local cmd_ref : char _dta[driftcheck_cmd]
+    local N_ref : char _dta[driftcheck_N]
+    local ll_ref : char _dta[driftcheck_ll]
+    local conv_ref : char _dta[driftcheck_converged]
+    local ic_ref : char _dta[driftcheck_ic]
+    local cond_ref : char _dta[driftcheck_cond]
+    if `"`cmd_ref'"' == "" {
+        restore
+        display as error "the reference was not saved by driftcheck estimates freeze"
+        exit 198
+    }
+    rename b b_ref
+    rename se se_ref
+    quietly merge 1:1 term using `"`cur'"'
+    quietly count if _merge != 3
+    local nterm = r(N)
+    tempvar out seout sig1 sig2
+    local z = invnormal(1 - (100 - `level') / 200)
+    quietly generate byte `out' = _merge == 3 & !(abs(b - b_ref) <= `tolerance' * max(1, abs(b_ref)))
+    quietly generate byte `seout' = _merge == 3 & se_ref > 0 & !missing(se_ref) & ///
+        abs(se / se_ref - 1) > `seratio'
+    quietly generate byte `sig1' = abs(b_ref / se_ref) > `z' if _merge == 3 & se_ref > 0 & !missing(se_ref)
+    quietly generate byte `sig2' = abs(b / se) > `z' if _merge == 3 & se > 0 & !missing(se)
+    quietly count if `out'
+    local nb = r(N)
+    quietly count if `seout'
+    local nse = r(N)
+    quietly count if _merge == 3 & sign(b) != sign(b_ref) & b != 0 & b_ref != 0
+    local nsign = r(N)
+    quietly count if !missing(`sig1', `sig2') & `sig1' != `sig2'
+    local nsig = r(N)
+    quietly count if _merge == 3 & (b != 0 | b_ref != 0)
+    local nunion = r(N)
+    quietly count if _merge == 3 & b != 0 & b_ref != 0
+    local jac = cond(`nunion', r(N) / `nunion', 1)
+
+    display as text "Estimates compared: " as result `"`cmd'"' as text " against " as result `"`cmd_ref'"' ///
+        as text " in the reference"
+    display as text "  observations:       reference " as result `N_ref' as text ", now " as result `N_now'
+    if "`conv_ref'" != "." | "`conv_now'" != "." display as text "  converged:          reference " ///
+        as result "`conv_ref'" as text ", now " as result "`conv_now'" as text "   iterations: " ///
+        as result "`ic_ref'" as text " and " as result "`ic_now'"
+    if "`ll_ref'" != "." display as text "  log likelihood:     reference " as result %12.0g `ll_ref' ///
+        as text ", now " as result %12.0g `ll_now'
+    display as text "  coefficients outside tolerance: " as result `nb' as text " of " as result `=_N - `nterm''
+    display as text "  standard errors off by more than " as result strofreal(100*`seratio', "%4.0f") ///
+        as text "%: " as result `nse'
+    display as text "  sign changes: " as result `nsign' as text "   significance changes at " ///
+        as result "`level'" as text "%: " as result `nsig'
+    display as text "  terms in one result only: " as result `nterm' ///
+        as text "   overlap of nonzero terms (Jaccard): " as result %5.3f `jac'
+    display as text "  condition number of V: reference " as result %10.3g `cond_ref' ///
+        as text ", now " as result %10.3g `cond_now'
+    if `nb' | `nse' {
+        display as text _n "Terms that differ (first `list'):"
+        display as text "  " %-26s "term" %12s "b ref" %12s "b now" %10s "SE ratio"
+        local shown 0
+        forvalues i = 1/`=_N' {
+            if `shown' < `list' & (`out'[`i'] | `seout'[`i']) {
+                display as text "  " %-26s abbrev(term[`i'], 26) as result %12.0g b_ref[`i'] ///
+                    %12.0g b[`i'] %10.3f se[`i'] / se_ref[`i']
+                local ++shown
+            }
+        }
+    }
+    restore
+
+    local fail = `nb' | `nse' | `nterm' | (`N_now' != `N_ref')
+    if "`conv_ref'" == "1" & "`conv_now'" == "0" local fail 1
+    local nwarn = (`nsign' > 0) + (`nsig' > 0) + (`cond_now' > 10 * `cond_ref' & `cond_ref' < .)
+    if `cond_now' > 10 * `cond_ref' & `cond_ref' < . {
+        display as text "  warning: V is much closer to singular than in the reference; check for"
+        display as text "  collinearity or separation"
+    }
+    return scalar N_terms_outside = `nb'
+    return scalar N_se_outside = `nse'
+    return scalar sign_changes = `nsign'
+    return scalar sig_changes = `nsig'
+    return scalar terms_unmatched = `nterm'
+    return scalar jaccard = `jac'
+    return scalar cond_now = `cond_now'
+    local st = cond(`fail', "stop", cond(`nwarn', "warn", "pass"))
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "estimates `cmd'" `"`base'"' "" "" `N_now' ///
+            "outside=`nb'" "`st'" "se=`nse' sign=`nsign' sig=`nsig' unmatched=`nterm'"
+    }
+    if `fail' {
+        display as text ""
+        if "`stop'" == "" {
+            display as error "driftcheck stops: the estimates differ from the reference"
+            exit 9
+        }
+        display as text "the estimates differ from the reference; not stopping (nostop)"
+    }
+    else display as text _n "The estimates match the reference within tolerance."
+end
+
+program define _driftcheck_est_freeze, rclass
+    syntax using/ [, NOTE(string) REPLACE]
+    if `"`e(cmd)'"' == "" {
+        display as error "no estimation results in memory"
+        exit 301
+    }
+    mata: st_local("sfx", pathsuffix(st_local("using")))
+    if "`sfx'" == "" local using `"`using'.dta"'
+    tempname b V
+    matrix `b' = e(b)
+    matrix `V' = e(V)
+    local names : colfullnames `b'
+    local k = colsof(`b')
+    local cmd `"`e(cmd)'"'
+    local N = e(N)
+    local ll = cond(missing(e(ll)), ., e(ll))
+    capture local conv = e(converged)
+    if "`conv'" == "" local conv .
+    capture local ic = e(ic)
+    if "`ic'" == "" local ic .
+    mata: st_local("cnd", strofreal(_driftcheck_cond(st_matrix("`V'")), "%18.0g"))
+    preserve
+    quietly {
+        clear
+        set obs `k'
+        generate str244 term = ""
+        generate double b = .
+        generate double se = .
+        local i 0
+        foreach n of local names {
+            local ++i
+            replace term = `"`n'"' in `i'
+            replace b = `b'[1, `i'] in `i'
+            replace se = sqrt(`V'[`i', `i']) in `i'
+        }
+        char _dta[driftcheck_cmd] `"`cmd'"'
+        char _dta[driftcheck_N] "`N'"
+        char _dta[driftcheck_ll] "`=strofreal(`ll', "%18.0g")'"
+        char _dta[driftcheck_converged] "`conv'"
+        char _dta[driftcheck_ic] "`ic'"
+        char _dta[driftcheck_cond] "`cnd'"
+    }
+    _driftcheck_freeze using `"`using'"', note(`"`note'"') `replace'
+    restore
+    return add
+end
+
+* ===========================================================================
+* driftcheck weights: summaries of a weight variable against frozen ones
+* ===========================================================================
+program define _driftcheck_weights, rclass
+    version 16.0
+    gettoken first rest : 0, parse(" ,")
+    local freeze = "`first'" == "freeze"
+    if `freeze' local 0 `"`rest'"'
+    syntax varname(numeric) [if] [in] using/ [, MARGins(varlist) TOLerance(real 1e-6) ///
+        ESSdrop(real 0.10) MAXratio(real 2) NOTE(string) REPLACE noSTOP ALLOWUNSigned LOG(string)]
+    marksample touse
+    local w `varlist'
+    quietly count if `touse' & `w' < 0
+    if r(N) {
+        display as error "`w' has negative values"
+        exit 402
+    }
+    quietly summarize `w' if `touse', detail
+    local n = r(N)
+    local sumw = r(sum)
+    local maxw = r(max)
+    local p99 = r(p99)
+    local cv = r(sd) / r(mean)
+    tempvar w2
+    quietly generate double `w2' = `w'^2 if `touse'
+    quietly summarize `w2', meanonly
+    local ess = `sumw'^2 / r(sum)
+    display as text "Weights " as result "`w'" as text ": n " as result `n' as text ", sum " ///
+        as result strtrim(string(`sumw', "%12.0g"))
+    display as text "  Kish effective sample size " as result strtrim(string(`ess', "%9.1f")) as text " (" ///
+        as result strtrim(string(100*`ess'/`n', "%5.1f")) as text "% of n)"
+    display as text "  largest weight " as result strtrim(string(`maxw', "%10.0g")) as text ", 99th percentile " ///
+        as result strtrim(string(`p99', "%10.0g")) as text ", CV " as result %5.3f `cv'
+
+    * weighted shares of each category of each margin variable
+    preserve
+    quietly keep if `touse'
+    tempfile cur
+    quietly {
+        tempname post
+        tempfile shares
+        postfile `post' str32 margin double level share using `"`shares'"'
+        foreach m of local margins {
+            levelsof `m', local(levs)
+            summarize `w', meanonly
+            local tot = r(sum)
+            foreach l of local levs {
+                summarize `w' if `m' == `l', meanonly
+                post `post' ("`m'") (`l') (r(sum) / `tot')
+            }
+        }
+        postclose `post'
+        use `"`shares'"', clear
+        set obs `=_N + 5'
+        replace margin = "_summary" in `=_N-4'/l
+        replace level = _n - (_N - 5) in `=_N-4'/l
+        replace share = `n' in `=_N-4'
+        replace share = `sumw' in `=_N-3'
+        replace share = `ess' in `=_N-2'
+        replace share = `maxw' in `=_N-1'
+        replace share = `cv' in `=_N'
+    }
+    if `freeze' {
+        char _dta[driftcheck_weights] "`w'"
+        _driftcheck_freeze using `"`using'"', note(`"`note'"') `replace'
+        restore
+        return scalar ess = `ess'
+        exit
+    }
+    rename share now
+    quietly save `"`cur'"'
+    _driftcheck_load `"`using'"' "brief"
+    local changed = r(changed)
+    local signed = r(signed)
+    local base `"`r(base)'"'
+    capture noisily _driftcheck_refcheck `changed' `signed' "`allowunsigned'"
+    if _rc {
+        local rc = _rc
+        restore
+        exit `rc'
+    }
+    rename share ref
+    quietly merge 1:1 margin level using `"`cur'"'
+    quietly count if margin != "_summary" & (_merge != 3 | abs(now - ref) > `tolerance' * max(1, abs(ref)))
+    local nmarg = r(N)
+    quietly summarize ref if margin == "_summary" & level == 3, meanonly
+    local ess_ref = r(mean)
+    quietly summarize ref if margin == "_summary" & level == 1, meanonly
+    local n_ref = r(mean)
+    quietly summarize ref if margin == "_summary" & level == 4, meanonly
+    local max_ref = r(mean)
+    display as text "  reference: effective sample size " as result strtrim(string(`ess_ref', "%9.1f")) as text " (" ///
+        as result strtrim(string(100*`ess_ref'/`n_ref', "%5.1f")) as text "% of n), largest weight " ///
+        as result strtrim(string(`max_ref', "%10.0g"))
+    if "`margins'" != "" display as text "  margin shares that differ from the reference: " as result `nmarg'
+    if `nmarg' {
+        display as text "  " %-20s "margin" %8s "level" %12s "reference" %12s "now"
+        forvalues i = 1/`=_N' {
+            if margin[`i'] != "_summary" & (_merge[`i'] != 3 | abs(now[`i'] - ref[`i']) > `tolerance' * max(1, abs(ref[`i']))) {
+                display as text "  " %-20s margin[`i'] %8.0g level[`i'] as result %12.6f ref[`i'] %12.6f now[`i']
+            }
+        }
+    }
+    restore
+    local nwarn 0
+    local essrel = (`ess'/`n') / (`ess_ref'/`n_ref')
+    if 1 - `essrel' > `essdrop' {
+        display as text "  warning: the effective sample size fell from " as result ///
+            strofreal(100*`ess_ref'/`n_ref', "%5.1f") as text "% to " as result strofreal(100*`ess'/`n', "%5.1f") ///
+            as text "% of n;"
+        display as text "  a few weights now carry more of each estimate"
+        local ++nwarn
+    }
+    if `maxw' > `maxratio' * `max_ref' {
+        display as text "  warning: the largest weight is more than `maxratio' times the largest in the reference"
+        local ++nwarn
+    }
+    return scalar ess = `ess'
+    return scalar ess_ref = `ess_ref'
+    return scalar margins_differ = `nmarg'
+    return scalar warnings = `nwarn'
+    local st = cond(`nmarg', "stop", cond(`nwarn', "warn", "pass"))
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "weights `w'" `"`base'"' "" "" `n' ///
+            "ess=`=strofreal(`ess', "%9.1f")'" "`st'" "margins=`nmarg' warnings=`nwarn'"
+    }
+    if `nmarg' {
+        if "`stop'" == "" {
+            display as error "driftcheck stops: the weighted margins differ from the reference"
+            exit 9
+        }
+        display as text "the weighted margins differ; not stopping (nostop)"
+    }
+    else if "`margins'" != "" display as text _n "The weighted margins match the reference."
+end
+
+* ===========================================================================
+* driftcheck code: random-number settings and stochastic commands in a do-file
+* ===========================================================================
+program define _driftcheck_code, rclass
+    version 16.0
+    syntax anything(name=dofile) [, FREEZE(string) COMPARE(string) REPLACE noSTOP ALLOWUNSigned LOG(string)]
+    local dofile `dofile'
+    capture confirm file `"`dofile'"'
+    if _rc {
+        display as error `"do-file not found: `dofile'"'
+        exit 601
+    }
+    _driftcheck_hash file `"`dofile'"'
+    local hash `"`r(hash)'"'
+    preserve
+    quietly {
+        clear
+        mata: _driftcheck_readlines(st_local("dofile"))
+        if _N == 0 {
+            noisily display as error "the do-file is empty"
+            exit 2000
+        }
+        generate long lineno = _n
+        replace line = lower(line)
+        * drop comments: whole-line * and //, and trailing //
+        replace line = "" if regexm(strtrim(line), "^(\*|//)")
+        replace line = regexr(line, "[ \t]//.*$", "")
+        * one flag per kind of statement; a line can carry several (a
+        * bootstrap prefix with reps() is both a draw and a reps setting)
+        local L line
+        generate str80 seed = regexs(2) if regexm(`L', "(^|[ \t:])set[ \t]+seed[ \t]+([^ \t]+)")
+        generate str20 rng = regexs(1) if regexm(`L', "set[ \t]+rng[ \t]+([a-z0-9]+)")
+        generate str20 ver = regexs(1) if regexm(`L', "^[ \t]*version[ \t]+([0-9.]+)")
+        generate str20 reps = regexs(1) if regexm(`L', "reps\(([0-9]+)\)")
+        local cmds "(^|[^a-z_])(bootstrap|bsample|simulate|permute|jackknife|sample|splitsample|drawnorm|corr2data|bayesmh|mi[ \t]+impute)([ \t,:]|$)"
+        local fns "(^|[^a-z_])(runiform|runiformint|rnormal|rbinomial|rpoisson|rbeta|rgamma|rchi2|rexponential|rlogistic|rt|rhypergeometric|rnbinomial|rweibull)\("
+        generate byte draw = regexm(`L', "`cmds'") | regexm(`L', "`fns'") | ///
+            regexm(`L', "(vce\((bootstrap|jackknife)|bayes[ \t]*:)")
+        generate byte pyrandom = regexm(`L', "(np\.random|default_rng|random\.seed|torch\.manual_seed|random\.random)")
+        generate byte sortns = regexm(`L', "^[ \t]*(quietly[ \t]+)?sort[ \t]") & !regexm(`L', "stable")
+        keep if seed != "" | rng != "" | ver != "" | reps != "" | draw | pyrandom | sortns
+    }
+    local nseed 0
+    local seeds ""
+    local rngs ""
+    local vers ""
+    local reps ""
+    local ndraw 0
+    local nsort 0
+    local npy 0
+    local firstdraw .
+    local firstseed .
+    forvalues i = 1/`=_N' {
+        local ln = lineno[`i']
+        if seed[`i'] != "" {
+            local ++nseed
+            local seeds "`seeds' `=seed[`i']'"
+            if `firstseed' == . local firstseed `ln'
+        }
+        if rng[`i'] != ""  local rngs "`rngs' `=rng[`i']'"
+        if ver[`i'] != ""  local vers "`vers' `=ver[`i']'"
+        if reps[`i'] != "" local reps "`reps' `=reps[`i']'"
+        if draw[`i'] {
+            local ++ndraw
+            if `firstdraw' == . local firstdraw `ln'
+        }
+        local nsort = `nsort' + sortns[`i']
+        local npy = `npy' + pyrandom[`i']
+    }
+    local seeds = strtrim("`seeds'")
+    local rngs = strtrim("`rngs'")
+    local vers = strtrim("`vers'")
+    local reps = strtrim("`reps'")
+    mata: st_local("dbase", pathbasename(st_local("dofile")))
+    display as text `"Do-file: {res}`dbase'{txt} (`=substr("`hash'", 1, 16)'...)"'
+    display as text "  set seed:           " as result cond("`seeds'" == "", "none", "`seeds'")
+    display as text "  set rng:            " as result cond("`rngs'" == "", "not set (Stata's default for the version in force)", "`rngs'")
+    display as text "  version statements: " as result cond("`vers'" == "", "none", "`vers'")
+    display as text "  random draws:       " as result `ndraw' as text " lines" ///
+        as text cond(`ndraw', ", first on line `firstdraw'", "")
+    display as text "  reps():             " as result cond("`reps'" == "", "none", "`reps'")
+    display as text "  sort without stable:" as result %3.0f `nsort' as text " lines (ties can reorder rows between runs)"
+    local nwarn 0
+    if `ndraw' & `nseed' == 0 {
+        display as text "  warning: the do-file draws random numbers but never sets a seed"
+        local ++nwarn
+    }
+    if `ndraw' & `nseed' & `firstdraw' < `firstseed' {
+        display as text "  warning: the first random draw (line `firstdraw') comes before"
+        display as text "  the first set seed (line `firstseed')"
+        local ++nwarn
+    }
+    if "`vers'" != "" & "`rngs'" == "" & `ndraw' {
+        foreach v of local vers {
+            if real("`v'") < 14 {
+                display as text "  warning: under version `v', set seed selects the older KISS generator"
+                display as text "  unless the do-file also gives set rng"
+                local ++nwarn
+            }
+        }
+    }
+    if `npy' display as text "  note: Python random-number calls found on " as result `npy' as text " lines; their seeds are not checked here"
+    restore
+
+    local fail 0
+    if "`freeze'" != "" {
+        preserve
+        quietly {
+            clear
+            set obs 1
+            generate str2045 seeds = "`seeds'"
+            generate str244 rng = "`rngs'"
+            generate str244 versions = "`vers'"
+            generate str244 reps = "`reps'"
+            generate long draws = `ndraw'
+            generate str128 hash = "`hash'"
+        }
+        _driftcheck_freeze using `"`freeze'"', note(`"code check of `dbase'"') `replace'
+        restore
+    }
+    if "`compare'" != "" {
+        preserve
+        _driftcheck_load `"`compare'"' "brief"
+        local changed = r(changed)
+        local signed = r(signed)
+        local base `"`r(base)'"'
+        capture noisily _driftcheck_refcheck `changed' `signed' "`allowunsigned'"
+        if _rc {
+            local rc = _rc
+            restore
+            exit `rc'
+        }
+        local s_ref = seeds[1]
+        local g_ref = rng[1]
+        local v_ref = versions[1]
+        local r_ref = reps[1]
+        local h_ref = hash[1]
+        restore
+        if "`h_ref'" != "`hash'" display as text "  the do-file's text changed since the reference was frozen"
+        else display as text "  the do-file's text is unchanged since the reference was frozen"
+        foreach x in s g v r {
+            local cur = cond("`x'" == "s", "`seeds'", cond("`x'" == "g", "`rngs'", cond("`x'" == "v", "`vers'", "`reps'")))
+            local lab = cond("`x'" == "s", "set seed", cond("`x'" == "g", "set rng", cond("`x'" == "v", "version", "reps()")))
+            if "``x'_ref'" != "`cur'" {
+                display as text "  " as result "`lab'" as text " changed: " as result cond("``x'_ref'" == "", "none", "``x'_ref'") ///
+                    as text " in the reference, " as result cond("`cur'" == "", "none", "`cur'") as text " now"
+                if inlist("`x'", "s", "g") local fail 1
+                else local ++nwarn
+            }
+        }
+    }
+    if `ndraw' & `nseed' == 0 local fail 1
+    return local seeds "`seeds'"
+    return local rng "`rngs'"
+    return local versions "`vers'"
+    return local reps "`reps'"
+    return local hash "`hash'"
+    return scalar draws = `ndraw'
+    return scalar warnings = `nwarn'
+    local st = cond(`fail', "stop", cond(`nwarn', "warn", "pass"))
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "code" `"`dbase'"' "" "" `ndraw' "seeds=`seeds'" "`st'" "rng=`rngs' version=`vers' reps=`reps'"
+    }
+    if `fail' {
+        if "`stop'" == "" {
+            display as error "driftcheck stops: the do-file's random-number settings are missing or changed"
+            exit 9
+        }
+        display as text "the random-number settings are missing or changed; not stopping (nostop)"
+    }
+end
+
+* ===========================================================================
+* driftcheck file: a downloaded or saved file against its frozen checksum
+* ===========================================================================
+program define _driftcheck_file, rclass
+    version 16.0
+    syntax anything(name=fname) [, FREEZE(string) CHECK(string) MINsize(real 0) REPLACE ///
+        ALLOWchange noSTOP ALLOWUNSigned LOG(string)]
+    local fname `fname'
+    capture confirm file `"`fname'"'
+    if _rc {
+        display as error `"file not found: `fname'"'
+        exit 601
+    }
+    quietly checksum `"`fname'"'
+    local size = r(filelen)
+    local crc = r(checksum)
+    _driftcheck_hash file `"`fname'"'
+    local hash `"`r(hash)'"'
+    local method `"`r(method)'"'
+    * read the first line and look for the signs of an error page
+    tempname fh
+    file open `fh' using `"`fname'"', read text
+    file read `fh' first
+    file close `fh'
+    local head = lower(substr(`"`macval(first)'"', 1, 300))
+    local bad 0
+    foreach s in "<!doctype" "<html" "access denied" "error 404" "404 not found" "403 forbidden" ///
+        "too many requests" "rate limit" "<?xml" {
+        if strpos(`"`macval(head)'"', "`s'") local bad 1
+    }
+    mata: st_local("fbase", pathbasename(st_local("fname")))
+    display as text `"File: {res}`fbase'{txt}, "' as result `size' as text " bytes, " ///
+        as result "`method'" as text " " as result substr("`hash'", 1, 16) as text "..."
+    local fail 0
+    if `bad' {
+        display as text "  warning: the file starts like a web page or an error message, not data:"
+        display as text `"  `=substr(`"`macval(first)'"', 1, 70)'"'
+        local fail 1
+    }
+    if `size' < `minsize' {
+        display as text "  warning: the file is smaller than minsize(`minsize') bytes"
+        local fail 1
+    }
+    if "`freeze'" != "" {
+        if `fail' {
+            display as error "driftcheck will not freeze a file that looks like an error page or is too small"
+            exit 9
+        }
+        preserve
+        quietly {
+            clear
+            set obs 1
+            generate str244 file = `"`fbase'"'
+            generate double bytes = `size'
+            generate double crc = `crc'
+            generate str128 hash = "`hash'"
+            generate str8 method = "`method'"
+        }
+        _driftcheck_freeze using `"`freeze'"', note(`"checksum of `fbase'"') `replace'
+        restore
+    }
+    if "`check'" != "" {
+        preserve
+        _driftcheck_load `"`check'"' "brief"
+        local changed = r(changed)
+        local signed = r(signed)
+        capture noisily _driftcheck_refcheck `changed' `signed' "`allowunsigned'"
+        if _rc {
+            local rc = _rc
+            restore
+            exit `rc'
+        }
+        local h_ref = hash[1]
+        local m_ref = method[1]
+        local b_ref = bytes[1]
+        local c_ref = crc[1]
+        restore
+        local same = "`h_ref'" == "`hash'"
+        if `same' display as text "  matches the frozen checksum"
+        else {
+            display as text "  differs from the frozen checksum (" as result `b_ref' as text " bytes then, " ///
+                as result `size' as text " now)"
+            if "`allowchange'" == "" local fail 1
+        }
+        return scalar same = `same'
+    }
+    return scalar bytes = `size'
+    return local hash "`hash'"
+    return local method "`method'"
+    local st = cond(`fail', "stop", "pass")
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "file" `"`fbase'"' "" "" `size' "hash=`=substr("`hash'", 1, 16)'" "`st'" "`method'"
+    }
+    if `fail' {
+        if "`stop'" == "" {
+            display as error "driftcheck stops: the file is not the one that was frozen, or it is not data"
+            exit 9
+        }
+        display as text "the file failed its check; not stopping (nostop)"
+    }
+end
+
+* ===========================================================================
+* driftcheck invariance: one answer per item across rewordings of the prompt
+* ===========================================================================
+program define _driftcheck_invariance, rclass
+    version 16.0
+    syntax varname , ID(varlist) VARiant(varname) MINagree(real) [LIST(integer 10) LEVel(cilevel) noSTOP LOG(string)]
+    if `minagree' < 0 | `minagree' > 1 {
+        display as error "minagree() must be between 0 and 1"
+        exit 198
+    }
+    local var `varlist'
+    capture isid `id' `variant'
+    if _rc {
+        display as error "id() and variant() do not identify the rows uniquely"
+        exit 459
+    }
+    preserve
+    tempvar nv nd first
+    quietly bysort `id' (`variant'): generate long `nv' = _N
+    quietly by `id' `var', sort: generate byte `first' = _n == 1
+    quietly by `id': egen long `nd' = total(`first')
+    quietly by `id': keep if _n == 1
+    local N = _N
+    quietly count if `nd' == 1
+    local ncons = r(N)
+    quietly summarize `nv', meanonly
+    local vmin = r(min)
+    local vmax = r(max)
+    local share = `ncons' / `N'
+    _driftcheck_ci `N' `ncons' `level'
+    display as text "Items: " as result `N' as text ", wordings per item: " as result `vmin' ///
+        cond(`vmin' != `vmax', "-`vmax'", "")
+    display as text "  same answer under every wording: " as result `ncons' as text " (" ///
+        as result strtrim(string(100*`share', "%5.1f")) as text "%; CI " as result ///
+        strtrim(string(100*r(wlb), "%5.1f")) as text " to " as result strtrim(string(100*r(wub), "%5.1f")) as text "%)"
+    if `ncons' < `N' & `list' > 0 {
+        display as text "  items whose answer depends on the wording (first `list'):"
+        local shown 0
+        forvalues i = 1/`=_N' {
+            if `shown' < `list' & `nd'[`i'] > 1 {
+                _driftcheck_idtext `i' "`id'"
+                display as text `"    `id' `r(text)': "' as result `nd'[`i'] as text " different answers"
+                local ++shown
+            }
+        }
+    }
+    restore
+    return scalar N = `N'
+    return scalar consistent = `ncons'
+    return scalar share = `share'
+    local st = cond(`share' < `minagree', "stop", "pass")
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "invariance `var'" "" "" "" `N' "share=`=strofreal(`share', "%6.4f")'" "`st'" ""
+    }
+    if `share' < `minagree' {
+        if "`stop'" == "" {
+            display as error "driftcheck stops: the answers depend on the wording of the prompt"
+            exit 9
+        }
+        display as text "the answers depend on the wording; not stopping (nostop)"
+    }
+end
+
+* ===========================================================================
+* driftcheck power: how many reference rows a check needs
+* ===========================================================================
+program define _driftcheck_power, rclass
+    version 16.0
+    syntax [, N(numlist integer >0) P0(real 0.95) DROP(real 0.10) ALPha(real 0.05) POWer(real 0.80) MAXn(integer 2000)]
+    if "`n'" == "" local n 10 20 30 50 100 200
+    if `p0' <= 0 | `p0' > 1 | `drop' <= 0 | `drop' >= `p0' {
+        display as error "p0() must be in (0, 1] and drop() between 0 and p0()"
+        exit 198
+    }
+    display as text "If every row agrees, change rates up to these cannot be ruled out"
+    display as text "(one-sided " as result "`=100*(1-`alpha')'" as text "% exact bound):"
+    display as text "  " %8s "rows" %14s "up to"
+    foreach k of local n {
+        display as text "  " as result %8.0f `k' %13.1f 100 * (1 - `alpha'^(1/`k')) as text "%"
+    }
+    local p1 = `p0' - `drop'
+    local found .
+    local pw .
+    forvalues k = 5/`maxn' {
+        * largest number of agreeing rows that is significantly low under p0
+        local crit = -1
+        forvalues x = 0/`k' {
+            local cdf = cond(`x' == `k', 1, 1 - binomialtail(`k', `x' + 1, `p0'))
+            if `cdf' <= `alpha' local crit `x'
+            else continue, break
+        }
+        if `crit' >= 0 {
+            local pw = 1 - binomialtail(`k', `crit' + 1, `p1')
+            if `pw' >= `power' {
+                local found `k'
+                continue, break
+            }
+        }
+    }
+    display as text _n "Rows needed to detect a fall in agreement from " as result %4.2f `p0' as text " to " ///
+        as result %4.2f `p1' as text ","
+    display as text "with a one-sided exact test at alpha " as result %4.2f `alpha' as text ":"
+    if `found' < . {
+        display as text "  " as result `found' as text " rows give power " as result %5.3f `pw'
+        display as text "  (exact tests move in steps, so power can dip slightly at some larger n)"
+    }
+    else display as text "  more than `maxn' rows"
+    return scalar n = `found'
+    return scalar power = `pw'
+end
+
+* ===========================================================================
+* driftcheck verifylog: recompute the hash chain of a driftcheck log
+* ===========================================================================
+program define _driftcheck_verifylog, rclass
+    version 16.0
+    syntax using/
+    capture confirm file `"`using'"'
+    if _rc {
+        display as error `"log not found: `using'"'
+        exit 601
+    }
+    tempname fh
+    file open `fh' using `"`using'"', read text
+    local prev "start"
+    local n 0
+    local bad 0
+    file read `fh' line
+    while r(eof) == 0 {
+        if substr(`"`macval(line)'"', 1, 1) != "#" & `"`macval(line)'"' != "" {
+            local ++n
+            mata: _driftcheck_splitlast(st_local("line"))
+            if `"`macval(prevfield)'"' != `"`prev'"' & !`bad' local bad `n'
+            _driftcheck_hash text `"`macval(body)'"'
+            if `"`r(hash)'"' != `"`hashfield'"' & !`bad' local bad `n'
+            local prev `"`hashfield'"'
+        }
+        file read `fh' line
+    }
+    file close `fh'
+    return scalar N = `n'
+    return scalar broken = `bad'
+    if `bad' {
+        display as error "driftcheck stops: the log was edited; the chain breaks at entry `bad' of `n'"
+        exit 9
+    }
+    display as text "Log: " as result `n' as text " entries, chain intact"
+end
+
+* ===========================================================================
+* driftcheck scorecard (the default): every check that applies, one table
+* ===========================================================================
+program define _driftcheck_scorecard, rclass
+    version 16.0
+    syntax varname using/ , ID(varlist) [VALues MINagree(real -1) ALPha(real 0.05) LEVel(cilevel) ///
+        TOLerance(real 1e-6) DIGits(integer -1) GOLD(name) HOLDout(name) CANary(name) GAP(real 0.10) ///
+        MARGin(name) PROB(name) LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) ///
+        PROMPT(string) ALLOWUNSigned SAVing(string asis) noSTOP LOG(string)]
+    local var `varlist'
+    local isstr = substr("`: type `var''", 1, 3) == "str"
+    local mode = cond("`values'" != "" & !`isstr', "values", "labels")
+
+    * the reference: provenance and the settings stored at freeze
+    preserve
+    quietly _driftcheck_load `"`using'"' "none"
+    local changed = r(changed)
+    local signed = r(signed)
+    foreach c in llm fingerprint temperature seed prompt band_p band_R base frozen {
+        local r_`c' `"`r(`c')'"'
+    }
+    restore
+
+    tempname post
+    tempfile rows
+    postfile `post' int order str40 check str80 result str8 status using `"`rows'"'
+    local o 0
+    local nstop 0
+    local nwarn 0
+
+    * reference integrity
+    if `changed' {
+        post `post' (`++o') ("Reference file") ("edited after it was frozen") ("stop")
+        local ++nstop
+    }
+    else if !`signed' {
+        local st = cond("`allowunsigned'" == "", "stop", "warn")
+        post `post' (`++o') ("Reference file") ("no data signature; edits cannot be detected") ("`st'")
+        if "`st'" == "stop" local ++nstop
+        else local ++nwarn
+    }
+    else post `post' (`++o') ("Reference file") ("unchanged since `r_frozen'") ("pass")
+
+    local meta llm(`"`llm'"') fingerprint(`"`fingerprint'"') temperature(`"`temperature'"') ///
+        seed(`"`seed'"') prompt(`"`prompt'"')
+    if !`changed' & (`signed' | "`allowunsigned'" != "") {
+        if "`mode'" == "labels" {
+            if `minagree' == -1 & "`r_band_p'" == "" {
+                display as error "set minagree(), or freeze the reference with replicates()"
+                exit 198
+            }
+            local mopt = cond(`minagree' == -1, "", "minagree(`minagree')")
+            foreach o2 in gold holdout canary margin prob {
+                if "``o2''" != "" local mopt `mopt' `o2'(``o2'')
+            }
+            quietly _driftcheck_labels `var' using `"`using'"', id(`id') `mopt' alpha(`alpha') ///
+                level(`level') gap(`gap') list(0) nostop allowunsigned
+            local N = r(N)
+            local same = r(same)
+            local agree = r(agree)
+            local lb = r(agree_lb)
+            local ub = r(agree_ub)
+            local diffub = r(diff_ub)
+            local kappa = r(kappa)
+            local ac1 = r(ac1)
+            local psm = r(p_sm)
+            local chg = r(changed)
+            foreach x in p_low p_high gold_now gold_ref agree_holdout agree_working canary_failed margin_p brier_now brier_ref {
+                capture local `x' = r(`x')
+                if "``x''" == "" local `x' .
+            }
+            local res = "`same' of `N' same (" + strofreal(100*`agree', "%5.1f") + "%; CI " + ///
+                strofreal(100*`lb', "%5.1f") + " to " + strofreal(100*`ub', "%5.1f") + "%)"
+            if `minagree' != -1 {
+                local st = cond(`agree' < `minagree', "stop", "pass")
+                post `post' (`++o') ("Agreement") ("`res'; minimum " + strofreal(`minagree', "%5.3f")) ("`st'")
+            }
+            else post `post' (`++o') ("Agreement") ("`res'") ("info")
+            if "`st'" == "stop" & `minagree' != -1 local ++nstop
+            if `p_low' < . {
+                local st = cond(`p_low' < `alpha', "stop", "pass")
+                post `post' (`++o') ("Below replicate runs?") ("p = " + strofreal(`p_low', "%6.4f") + " against `r_band_R' runs, mean " + strofreal(`r_band_p', "%5.3f")) ("`st'")
+                if "`st'" == "stop" local ++nstop
+                local st = cond(`p_high' < `alpha' & `r_band_p' < 1, "warn", "pass")
+                post `post' (`++o') ("Too stable (cache)?") ("p = " + strofreal(`p_high', "%6.4f")) ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else {
+                post `post' (`++o') ("Below replicate runs?") ("not checked; freeze with answer() and replicates()") ("-")
+                post `post' (`++o') ("Too stable (cache)?") ("not checked; needs replicates()") ("-")
+            }
+            post `post' (`++o') ("Kappa and AC1") ("kappa " + strofreal(`kappa', "%5.3f") + ", AC1 " + strofreal(`ac1', "%5.3f")) ("info")
+            if `chg' & `psm' < . {
+                local st = cond(`psm' < `alpha', "warn", "pass")
+                post `post' (`++o') ("Changes lean one way?") ("Stuart-Maxwell p = " + strofreal(`psm', "%5.3f")) ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else post `post' (`++o') ("Changes lean one way?") (cond(`chg', "too few categories to test", "no changed answers")) ("pass")
+            post `post' (`++o') ("Change rate, upper bound") (strofreal(100*`diffub', "%5.1f") + "% (one-sided exact bound)") ("info")
+            if `gold_now' < . {
+                local st = cond(`gold_ref' - `gold_now' > `gap', "warn", "pass")
+                post `post' (`++o') ("Accuracy on gold answers") ("now " + strofreal(`gold_now', "%5.3f") + ", reference " + strofreal(`gold_ref', "%5.3f")) ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else post `post' (`++o') ("Accuracy on gold answers") ("not checked; add gold()") ("-")
+            if `agree_holdout' < . {
+                local st = cond(`agree_working' - `agree_holdout' > `gap', "warn", "pass")
+                post `post' (`++o') ("Sealed holdout") ("holdout " + strofreal(`agree_holdout', "%5.3f") + ", other rows " + strofreal(`agree_working', "%5.3f")) ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else post `post' (`++o') ("Sealed holdout") ("not checked; add holdout()") ("-")
+            if `canary_failed' < . {
+                local st = cond(`canary_failed' > 0, "warn", "pass")
+                post `post' (`++o') ("Canary rows") ("`canary_failed' failed") ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else post `post' (`++o') ("Canary rows") ("not checked; add canary()") ("-")
+            if `margin_p' < . {
+                local st = cond(`margin_p' < `alpha', "warn", "pass")
+                post `post' (`++o') ("Less sure of same answers?") ("signed-rank p = " + strofreal(`margin_p', "%5.3f")) ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else post `post' (`++o') ("Less sure of same answers?") ("not checked; add margin()") ("-")
+            if `brier_now' < . {
+                local st = cond(`brier_now' > `brier_ref' + 0.05, "warn", "pass")
+                post `post' (`++o') ("Calibration (Brier)") ("now " + strofreal(`brier_now', "%6.4f") + ", reference " + strofreal(`brier_ref', "%6.4f")) ("`st'")
+                if "`st'" == "warn" local ++nwarn
+            }
+            else post `post' (`++o') ("Calibration (Brier)") ("not checked; add prob() and gold()") ("-")
+        }
+        else {
+            local dopt = cond(`digits' >= 0, "digits(`digits')", "")
+            quietly _driftcheck_values `var' using `"`using'"', id(`id') tolerance(`tolerance') `dopt' ///
+                alpha(`alpha') list(0) nostop allowunsigned
+            local N = r(N)
+            local nf = r(outside) + r(missing)
+            local maxd = r(maxdiff)
+            foreach x in p_heap p_lastdigit p_benford {
+                capture local `x' = r(`x')
+                if "``x''" == "" local `x' .
+            }
+            local st = cond(`nf', "stop", "pass")
+            post `post' (`++o') ("Values within tolerance") ("`=`N'-`nf'' of `N'; largest difference " + strofreal(`maxd', "%10.0g")) ("`st'")
+            if "`st'" == "stop" local ++nstop
+            foreach x in heap lastdigit benford {
+                local lab = cond("`x'" == "heap", "More values end in 0 or 5?", cond("`x'" == "lastdigit", "Final digits even?", "First digits fit Benford?"))
+                if `p_`x'' < . {
+                    local st = cond(`p_`x'' < `alpha', "warn", "pass")
+                    post `post' (`++o') ("`lab'") ("p = " + strofreal(`p_`x'', "%5.3f")) ("`st'")
+                    if "`st'" == "warn" local ++nwarn
+                }
+                else {
+                    local why = cond(`digits' < 0, "add digits()", cond("`x'" == "lastdigit", "needs 30 or more values", "needs 50 or more positive values spanning 100-fold"))
+                    post `post' (`++o') ("`lab'") ("not checked; `why'") ("-")
+                }
+            }
+        }
+        * instrument settings
+        local diffs ""
+        if `"`prompt'"' != "" {
+            _driftcheck_prompthash `"`prompt'"'
+            local prompt `"`r(hash)'"'
+        }
+        local given 0
+        foreach c in llm fingerprint temperature seed prompt {
+            if `"``c''"' != "" local ++given
+            if `"``c''"' != "" & `"`r_`c''"' != "" & `"``c''"' != `"`r_`c''"' local diffs "`diffs' `c'"
+        }
+        local diffs = strtrim("`diffs'")
+        if `given' == 0 post `post' (`++o') ("LLM settings") ("not checked; add llm(), prompt()") ("-")
+        else if "`diffs'" == "" post `post' (`++o') ("LLM settings") ("same as at freeze") ("pass")
+        else {
+            post `post' (`++o') ("LLM settings") ("changed: `diffs'") ("warn")
+            local ++nwarn
+        }
+    }
+    postclose `post'
+
+    preserve
+    quietly use `"`rows'"', clear
+    display as text _n "driftcheck scorecard: " as result "`var'" as text " against " as result `"`r_base'"' ///
+        as text " (" as result "`mode'" as text ")"
+    display as text "{hline 30}{c TT}{hline 39}{c TT}{hline 8}"
+    display as text " " %-28s "Check" " {c |} " %-37s "Result" " {c |} Status"
+    display as text "{hline 30}{c +}{hline 39}{c +}{hline 8}"
+    forvalues i = 1/`=_N' {
+        local sc = cond(status[`i'] == "stop", "error", cond(status[`i'] == "warn", "result", "text"))
+        local rest = result[`i']
+        local first 1
+        while `"`rest'"' != "" {
+            * take as many words as fit in 37 columns
+            local piece ""
+            gettoken w rest2 : rest, parse(" ")
+            while `"`w'"' != "" & strlen(`"`piece' `w'"') <= 38 {
+                local piece = strtrim(`"`piece' `w'"')
+                local rest `"`rest2'"'
+                gettoken w rest2 : rest, parse(" ")
+            }
+            if `"`piece'"' == "" {
+                local piece = substr(`"`rest'"', 1, 37)
+                local rest = substr(`"`rest'"', 38, .)
+            }
+            local rest = strtrim(`"`rest'"')
+            if `first' display as text " " %-28s check[`i'] " {c |} " %-37s `"`piece'"' " {c |} " as `sc' status[`i']
+            else       display as text " " %-28s "" " {c |} " %-37s `"`piece'"' " {c |}"
+            local first 0
+        }
+    }
+    display as text "{hline 30}{c BT}{hline 39}{c BT}{hline 8}"
+    display as text "stop: " as result `nstop' as text "   warn: " as result `nwarn' ///
+        as text "   (- marks a check that needs an option; see {help driftcheck##scorecard:help driftcheck})"
+    if `"`saving'"' != "" {
+        gettoken sfile sopts : saving, parse(",")
+        local sopts = subinstr(`"`sopts'"', ",", "", 1)
+        mata: st_local("ssfx", pathsuffix(st_local("sfile")))
+        drop order
+        if "`ssfx'" == ".xlsx" | "`ssfx'" == ".xls" quietly export excel using `"`sfile'"', firstrow(variables) `sopts'
+        else if "`ssfx'" == ".csv" quietly export delimited using `"`sfile'"', `sopts'
+        else quietly save `"`sfile'"', `sopts'
+        display as text `"Scorecard saved to {res}`sfile'"'
+    }
+    restore
+    return scalar stops = `nstop'
+    return scalar warnings = `nwarn'
+    local st = cond(`nstop', "stop", cond(`nwarn', "warn", "pass"))
+    if `"`log'"' != "" {
+        _driftcheck_ledger `"`log'"' "scorecard `var'" `"`r_base'"' `"`llm'"' `"`fingerprint'"' . "stops=`nstop'" "`st'" "warnings=`nwarn'"
+    }
+    if `nstop' & "`stop'" == "" {
+        display as error "driftcheck stops: `nstop' check(s) failed; driftcheck `mode' shows the rows"
+        exit 9
+    }
+end
+
+mata:
+real scalar _driftcheck_cond(real matrix V)
+{
+    real colvector ev
+    real scalar lo
+    if (rows(V) == 0) return(.)
+    ev = symeigenvalues(V)'
+    ev = select(ev, ev :> 0)
+    if (rows(ev) == 0) return(.)
+    lo = min(ev)
+    return(max(ev) / lo)
+}
+
+void _driftcheck_readlines(string scalar fn)
+{
+    string colvector L
+    real scalar v
+    L = cat(fn)
+    st_addobs(rows(L))
+    v = st_addvar("strL", "line")
+    if (rows(L)) st_sstore(., v, L)
+}
+
+void _driftcheck_splitlast(string scalar line)
+{
+    string rowvector t
+    real scalar p
+    t = tokens(line, char(9))
+    t = select(t, t :!= char(9))
+    p = strrpos(line, char(9))
+    st_local("hashfield", t[cols(t)])
+    st_local("prevfield", t[cols(t) - 1])
+    st_local("body", substr(line, 1, p - 1))
+}
 end

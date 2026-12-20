@@ -2,22 +2,23 @@ v 3
 d driftcheck: freeze answers and results once, then stop any run that drifts from them
 d
 d driftcheck keeps a fixed answer key and checks each new run against
-d it.  driftcheck freeze saves the data in memory as a reference, with
-d the date, the Stata release, a note, and a datasignature.  driftcheck
-d labels compares categorical answers (for example, the labels an LLM
-d gives a set of test records) with the reference and reports agreement,
-d Cohen's kappa, and every changed answer.  driftcheck values compares
-d numbers within a tolerance.  Both stop the do-file with r(9) when the
-d answers drift, and both stop if the reference was edited after it was
-d frozen.  An LLM may change with each release, while a signed .dta
-d file and a versioned do-file stay the same, so the comparison stays in
-d Stata.  driftcheck requires Stata 16.0 or newer and no other packages.
-d net get driftcheck copies two example files.
+d it.  driftcheck freeze saves the data in memory as a signed reference,
+d with the date, the Stata release, a note, and the LLM settings you
+d record.  driftcheck varname using reference, id() prints a scorecard
+d with one row per check (pass, warn, stop): agreement with intervals,
+d kappa and AC1, a two-sided test against replicate runs of the same
+d LLM, gold answers, a sealed holdout, canary rows, confidence margins,
+d and the LLM settings.  Subcommands give the detail and add checks for
+d numbers, estimation results, weights, random-number settings in a
+d do-file, and downloaded files, plus a hash-chained log.  Checks stop
+d the do-file with r(9) when the answers drift.  driftcheck requires
+d Stata 16 or newer with Python set up (for SHA-256 hashes; no Python
+d packages are needed).  net get driftcheck copies two example files.
 d
 d Author: Eric A. Booth, Sr Researcher, Texas 2036
 d Support: eric.a.booth@gmail.com
 d
-d Distribution-Date: 20261209
+d Distribution-Date: 20261220
 d
 f driftcheck.ado
 f driftcheck.sthlp
