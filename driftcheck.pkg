@@ -1,9 +1,10 @@
 v 3
-d driftcheck: freeze answers and results once, then stop any run that drifts from them
+d driftcheck: check for LLM drift: compare new LLM answers and results with a saved, human-checked reference dataset, and stop the do-file when they change
 d
-d driftcheck keeps a fixed answer key and checks each new run against
-d it.  driftcheck freeze saves the data in memory as a signed reference,
-d with the date, the Stata release, a note, and the LLM settings you
+d You save a small set of LLM answers that a person has checked as a
+d Stata dataset, the reference, and leave it unchanged.  driftcheck
+d compares each new run with it.  driftcheck freeze saves the reference
+d with a checksum, the date, the Stata release, a note, and the LLM settings you
 d record.  driftcheck varname using reference, id() prints a scorecard
 d with one row per check (pass, warn, stop): agreement with intervals,
 d kappa and AC1, a two-sided test against replicate runs of the same

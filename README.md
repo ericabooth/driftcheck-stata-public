@@ -1,21 +1,34 @@
 # driftcheck
 
-Freeze answers and results once, then stop any run that drifts from them.
-
+Stata checks for LLM drift. You save a small set of LLM answers that a person
+has checked, as a Stata dataset called the reference. Each time you rerun the
+LLM, or rerun code built on its answers, `driftcheck` compares the new results
+with the reference and stops the do-file when they changed more than reruns of
+the same LLM version normally do.
 
 For Stata 16 or newer with Python set up.
 
-`driftcheck` keeps a fixed answer key and checks each new run against it.
-You freeze a reference once: the labels an LLM gave a small set of test
-records after a person checked them, the numbers a calculation produced
-when you verified it by an independent route, or the estimates of a model
-you reviewed. Every later run is compared with the reference, and the
-do-file stops with `r(9)` when the answers drift.
+## What the reference is
+
+The reference is a Stata dataset of answers or results that you have checked
+and accept as correct. You save it once and then leave it unchanged, so it
+stays a fixed standard while the LLM, the prompt, or the code around it
+changes. Examples:
+
+- the codes an LLM gave 20 to 50 test records, after a person checked each one;
+- numbers a calculation produced, after you confirmed them by another route;
+- the coefficients and standard errors of a model you reviewed.
+
+`driftcheck freeze` saves the data in memory as the reference and stores a
+checksum with it, so a later edit to the reference file is detected. Each new
+run is matched to the reference row by row. When the share of matching answers
+falls below your stop rule, or a number moves outside its tolerance, the
+do-file stops with `r(9)` before the analysis uses the new results.
 
 Most users need two commands:
 
-- **`driftcheck freeze`** saves the data in memory as the reference, with
-  the date, the Stata release, a note, the LLM settings you record, and a
+- **`driftcheck freeze using notes_ref`** saves the data in memory as the
+  reference file `notes_ref.dta`, with the date, the Stata release, a note, the LLM settings you record, and a
   `datasignature`.
 - **`driftcheck varname using reference, id()`** prints a scorecard: one row
   per check, each marked `pass`, `warn`, `stop`, `info`, or `-` (not run,
@@ -125,7 +138,7 @@ several times when you freeze, and pass the runs to `replicates()`:
 driftcheck freeze using key_ref, answer(barrier) replicates(run2 run3 run4) replace
 ```
 
-driftcheck stores their mean agreement with the frozen answers, p0. A later
+driftcheck stores their mean agreement with the reference answers, p0. A later
 run with k of N rows in agreement is compared with a binomial(N, p0)
 distribution in both directions. If P(X <= k) is below `alpha()`, agreement
 is lower than the LLM's own run-to-run variation makes likely, and the run
@@ -171,7 +184,7 @@ reliability baseline, and extends it in five ways:
 
 1. It tests a later run against the baseline in both directions and stops
    the do-file, so the baseline sets the stop rule.
-2. It compares with a frozen, human-checked reference and gold answers, so
+2. It compares with a saved, human-checked reference and gold answers, so
    change can be told apart from error.
 3. It adds checks for changes that leave overall agreement intact: holdout,
    canaries, margins, and calibration.

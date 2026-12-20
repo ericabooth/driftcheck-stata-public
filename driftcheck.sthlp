@@ -22,7 +22,7 @@
 {title:Title}
 
 {p2colset 5 19 21 2}{...}
-{p2col :{cmd:driftcheck} {hline 2}}Freeze answers and results once, then stop any run that drifts from them{p_end}
+{p2col :{cmd:driftcheck} {hline 2}}Check for LLM drift: compare new LLM answers and results with a saved, human-checked reference dataset, and stop the do-file when they change{p_end}
 {p2colreset}{...}
 
 
@@ -49,10 +49,10 @@
 {p2colset 9 36 38 2}{...}
 {p2col :{cmd:driftcheck labels} {varname} {cmd:using} ...}categorical answers against the reference{p_end}
 {p2col :{cmd:driftcheck values} {varname} {cmd:using} ...}numbers against the reference, within a tolerance{p_end}
-{p2col :{cmd:driftcheck estimates} [{cmd:freeze}] {cmd:using} ...}the last estimation results against frozen ones{p_end}
-{p2col :{cmd:driftcheck weights} [{cmd:freeze}] {varname} {cmd:using} ...}survey or balancing weights against frozen summaries{p_end}
+{p2col :{cmd:driftcheck estimates} [{cmd:freeze}] {cmd:using} ...}the last estimation results against saved reference results{p_end}
+{p2col :{cmd:driftcheck weights} [{cmd:freeze}] {varname} {cmd:using} ...}survey or balancing weights against saved reference summaries{p_end}
 {p2col :{cmd:driftcheck code} {it:dofile} ...}random-number settings in a do-file{p_end}
-{p2col :{cmd:driftcheck file} {it:filename} ...}a downloaded or saved file against its frozen checksum{p_end}
+{p2col :{cmd:driftcheck file} {it:filename} ...}a downloaded or saved file against its saved checksum{p_end}
 {p2col :{cmd:driftcheck invariance} {varname} ...}one answer per item across rewordings of a prompt{p_end}
 {p2col :{cmd:driftcheck power} ...}how many reference rows a check needs{p_end}
 {p2col :{cmd:driftcheck verifylog using} {it:file}}confirm a driftcheck log has not been edited{p_end}
@@ -77,12 +77,25 @@ driftcheck stops with {cmd:r(198)} and says so.
 {title:Description}
 
 {pstd}
-{cmd:driftcheck} keeps a fixed answer key and checks each new run against
-it.  You freeze a reference once: the labels an LLM gave a small set of test
-records after a person checked them, the numbers a calculation produced when
-you verified it by an independent route, or the estimates of a model you
-reviewed.  Every later run is compared with the reference, and the do-file
-stops with {cmd:r(9)} when the answers drift.
+{cmd:driftcheck} checks for LLM drift in Stata.  You save a small set of LLM
+answers that a person has checked, as a Stata dataset called the
+{it:reference}.  Each time you rerun the LLM, or rerun code built on its
+answers, {cmd:driftcheck} compares the new results with the reference and
+stops the do-file when they changed more than reruns of the same LLM version
+normally do.
+
+{pstd}
+{bf:What the reference is.}  The reference is a Stata dataset of answers or
+results that you have checked and accept as correct.  You save it once and
+then leave it unchanged, so it stays a fixed standard while the LLM, the
+prompt, or the code around it changes.  Examples are the codes an LLM gave 20
+to 50 test records after a person checked each one, numbers a calculation
+produced after you confirmed them by another route, and the coefficients of a
+model you reviewed.  {cmd:driftcheck freeze} saves the reference with a
+checksum, so a later edit to the file is detected.  Each new run is matched to
+the reference row by row, and the do-file stops with {cmd:r(9)} when the share
+of matching answers falls below the stop rule or a number moves outside its
+tolerance.
 
 {pstd}
 Most users need two commands.  {cmd:driftcheck freeze} saves the reference.
@@ -108,7 +121,7 @@ The scorecard runs every check the data and options allow and prints one
 table.  For categorical answers (the default) it reports:
 
 {p2colset 9 38 40 2}{...}
-{p2col :Reference file}whether the reference was edited after it was frozen{p_end}
+{p2col :Reference file}whether the reference file was edited after it was saved{p_end}
 {p2col :Agreement}the share of reference rows with the same answer, with a Wilson interval, against {cmd:minagree()}{p_end}
 {p2col :Below replicate runs?}whether agreement is lower than the LLM's own run-to-run variation makes likely ({it:needs} {cmd:replicates()} {it:at freeze}){p_end}
 {p2col :Too stable (cache)?}whether agreement is higher than that variation makes likely, which happens when answers come from a cache or a saved earlier run{p_end}
@@ -180,7 +193,7 @@ was frozen and how a person checked it.  Every comparison prints it.
 
 {phang}
 {cmd:answer(}{varname}{cmd:)} and {cmd:replicates(}{varlist}{cmd:)} go
-together.  {cmd:answer()} names the frozen answers; {cmd:replicates()} names
+together.  {cmd:answer()} names the reference answers; {cmd:replicates()} names
 the answers from two or more further runs of the same LLM version with the
 same prompt, made at the same time.  driftcheck stores the mean, lowest, and
 highest agreement of the replicates with {cmd:answer()}.  Later comparisons
@@ -382,7 +395,7 @@ line.  A file that starts like a web page or an error message
 "too many requests", and similar) stops the run, as does a file smaller than
 {cmd:minsize()} bytes.  These are the usual signs of a download that failed
 without an error: the script saved the server's error page under the data
-file's name.  With {cmd:check()}, a file that differs from the frozen hash
+file's name.  With {cmd:check()}, a file that differs from the saved hash
 stops the run; add {cmd:allowchange} when the source is expected to change
 and you only want the error-page check.
 
