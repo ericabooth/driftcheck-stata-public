@@ -1,31 +1,41 @@
 # driftcheck
 
-In running Stata with LLMs as a co-coding partner or fact-checker, you can use Stata to check for or protect against LLM drift. 
-
-The approach: You save a small set of topic-relevant LLM answers or data facts that a person
-has checked, as a Stata dataset called the reference. Each time you rerun the
-LLM, or rerun code built on its answers, `driftcheck` compares the new results
-with the reference and stops the do-file when they changed more than reruns of
-the same LLM version normally do.
+If you use an LLM in a Stata project, as a coding partner, to code text, or
+to pull facts and numbers out of documents, its answers can change when the
+vendor updates the LLM, and they can vary a little from one run to the next.
+`driftcheck` lets Stata check for that drift and stop the do-file before the
+analysis uses answers that changed.
 
 For Stata 16 or newer with Python set up.
 
-## What the reference is
+## The approach
 
-The reference is a Stata dataset of answers or results that you have checked
-and accept as correct. You save it once and then leave it unchanged, so it
-stays a fixed standard while the LLM, the prompt, or the code around it
-changes. Examples:
+Pick a small set of test items from your own project (20 to 50 is typical) and
+record, for each one, the answer a person has verified. Saved as a Stata
+dataset, this is the **reference**. Examples:
 
-- the codes an LLM gave 20 to 50 test records, after a person checked each one;
-- numbers a calculation produced, after you confirmed them by another route;
-- the coefficients and standard errors of a model you reviewed.
+- numbers the LLM pulls from documents, checked against the published source,
+  such as a district's enrollment in a state report or a rate in an agency
+  table;
+- administrative data points the LLM looks up or computes, checked against the
+  agency's own file;
+- codes the LLM assigns to open-ended survey answers or case notes, checked by
+  a person;
+- results from code the LLM wrote, such as coefficients and standard errors,
+  after you reviewed the code and the output.
 
-`driftcheck freeze` saves the data in memory as the reference and stores a
-checksum with it, so a later edit to the reference file is detected. Each new
-run is matched to the reference row by row. When the share of matching answers
-falls below your stop rule, or a number moves outside its tolerance, the
-do-file stops with `r(9)` before the analysis uses the new results.
+You save the reference once with `driftcheck freeze` and then leave it
+unchanged; `driftcheck` stores a checksum with it, so a later edit to the file
+is detected. Each time you rerun the LLM on the test items, or rerun code built
+on its answers, `driftcheck` matches the new answers to the reference row by
+row and stops the do-file with `r(9)` when too many changed: below a share of
+matching answers you set in advance, outside a tolerance for numbers, or, if
+you saved several reruns of the same LLM version with the reference, below the
+range those reruns showed.
+
+`driftcheck` does not judge whether an answer is true. It checks that the LLM
+still gives the answers a person already verified, so the quality of the check
+depends on the care that went into the reference.
 
 Most users need two commands:
 
