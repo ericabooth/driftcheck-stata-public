@@ -1162,14 +1162,16 @@ local long "abcdefghijklmnopqrstuvwxyz0123"
 local short = abbrev("`long'", 22)
 assert "`short'" != "`long'" & strlen("`short'") == 22
 * the expected listing lines, built by hand: id left-justified in 22 columns,
-* then reference, now, difference right-justified in 12 columns each
+* then reference, now, difference right-justified in 12 columns each, with a
+* space before each (so a number that fills its 12 columns cannot run into
+* the one before it)
 capture program drop v18line
 program define v18line, rclass
     args id r n d
     local sp "                                  "
     local l = "  " + substr("`id'" + "`sp'", 1, 22)
     foreach v in r n d {
-        local l = "`l'" + substr("`sp'" + "``v''", -12, .)
+        local l = "`l'" + " " + substr("`sp'" + "``v''", -12, .)
     }
     return local line "`l'"
 end

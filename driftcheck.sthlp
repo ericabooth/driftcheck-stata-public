@@ -676,6 +676,44 @@ baseline against a noise floor from replicate samples.
 {phang2}{cmd:. driftcheck barrier using key_ref, id(id) minagree(0.75) log(driftcheck.log)}{p_end}
 {phang2}{cmd:. driftcheck verifylog using driftcheck.log}{p_end}
 
+{pstd}{bf:Applied examples.}{p_end}
+
+{pstd}Numbers an LLM pulled from a published report.  {cmd:driftcheck_published.csv}
+holds twenty state values from the County Health Rankings & Roadmaps 2025
+table (column {cmd:published}, checked against the table) and a set of LLM
+answers ({cmd:llm_extract}).  The LLM answers are illustrative, written for
+this example: two misreads, one missing value, and one value rounded to a
+whole number.  Freeze the published values as the reference, then compare.
+At {cmd:tolerance(0.001)} the rounding passes; the misreads and the missing
+value stop the run.{p_end}
+{phang2}{cmd:. import delimited using driftcheck_published.csv, clear asdouble}{p_end}
+{phang2}{cmd:. preserve}{p_end}
+{phang2}{cmd:. keep item_id state measure unit published}{p_end}
+{phang2}{cmd:. rename published reported}{p_end}
+{phang2}{cmd:. driftcheck freeze using published_ref, note("CHR&R 2025 values, checked") replace}{p_end}
+{phang2}{cmd:. restore}{p_end}
+{phang2}{cmd:. keep item_id llm_extract}{p_end}
+{phang2}{cmd:. rename llm_extract reported}{p_end}
+{phang2}{cmd:. driftcheck values reported using published_ref, id(item_id) tolerance(0.001) nostop}{p_end}
+
+{pstd}Survey weights an LLM helped build: freeze the weighted margins of a
+post-stratification weight, then check the weight each time the code that
+builds it is rerun or edited.  A weight that no longer gives the frozen
+margins stops the run.{p_end}
+{phang2}{cmd:. sysuse auto, clear}{p_end}
+{phang2}{cmd:. quietly count if foreign == 1}{p_end}
+{phang2}{cmd:. generate double w = cond(foreign == 1, 0.5*_N/r(N), 0.5*_N/(_N - r(N)))}{p_end}
+{phang2}{cmd:. driftcheck weights freeze w using weights_ref, margins(foreign) replace}{p_end}
+{phang2}{cmd:. driftcheck weights w using weights_ref, margins(foreign)}{p_end}
+
+{pstd}A walk-through of nine applied scenarios (case-note codes, published
+numbers, figures from an agency file, estimates, an edited do-file, a
+downloaded file, survey weights, replicate runs, and the number of test
+items) ships as {cmd:driftcheck_examples.do}.  It writes its files to a
+folder under {cmd:c(tmpdir)}.{p_end}
+{phang2}{cmd:. net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/")}{p_end}
+{phang2}{cmd:. do driftcheck_examples.do}{p_end}
+
 
 {marker results}{...}
 {title:Stored results}

@@ -1,0 +1,21 @@
+item_id,state,measure,unit,published,llm_extract
+1,Texas,median_income,dollars,75778,75778
+2,Colorado,premature_death,"years of potential life lost before age 75 per 100,000 people, age-adjusted",7405.1,7405
+3,Louisiana,obesity,percent of adults,40.3,40.3
+4,New Mexico,uninsured,percent of people under age 65,10.6,10.6
+5,Utah,child_poverty,percent of people under age 18,9.2,9.2
+6,Connecticut,unemployment,percent of people age 16 and older,3.8,3.8
+7,Maine,pct_rural,percent of residents,61.4,61.4
+8,New York,median_income,dollars,82052,80252
+9,Vermont,premature_death,"years of potential life lost before age 75 per 100,000 people, age-adjusted",7141.9,7738.5
+10,Delaware,obesity,percent of adults,38,38
+11,Maryland,uninsured,percent of people under age 65,6.8,6.8
+12,North Carolina,child_poverty,percent of people under age 18,17.5,17.5
+13,Virginia,unemployment,percent of people age 16 and older,2.9,2.9
+14,District of Columbia,pct_rural,percent of residents,0,0
+15,Massachusetts,median_income,dollars,99750,99750
+16,North Dakota,premature_death,"years of potential life lost before age 75 per 100,000 people, age-adjusted",8019.9,8019.9
+17,Washington,obesity,percent of adults,31.6,
+18,Florida,uninsured,percent of people under age 65,13.9,13.9
+19,Michigan,child_poverty,percent of people under age 18,17.5,17.5
+20,Ohio,unemployment,percent of people age 16 and older,3.5,3.5

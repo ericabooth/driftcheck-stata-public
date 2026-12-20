@@ -14,7 +14,8 @@ d numbers, estimation results, weights, random-number settings in a
 d do-file, and downloaded files, plus a hash-chained log.  Checks stop
 d the do-file with r(9) when the answers drift.  driftcheck requires
 d Stata 16 or newer with Python set up (for SHA-256 hashes; no Python
-d packages are needed).  net get driftcheck copies two example files.
+d packages are needed).  net get driftcheck copies the example files and
+d driftcheck_examples.do, a walk-through of nine applied scenarios.
 d
 d Author: Eric A. Booth, Sr Researcher, Texas 2036
 d Support: eric.a.booth@gmail.com
@@ -25,3 +26,5 @@ f driftcheck.ado
 f driftcheck.sthlp
 f driftcheck_key.csv
 f driftcheck_rerun.csv
+f driftcheck_published.csv
+f driftcheck_examples.do

@@ -913,14 +913,14 @@ program define _driftcheck_values, rclass
 
     if `nfail' & `list' > 0 {
         display as text _n "Rows that differ (first `list'):"
-        display as text "  " %-22s abbrev("`id'", 22) %12s "reference" %12s "now" %12s "difference"
+        display as text "  " %-22s abbrev("`id'", 22) " " %12s "reference" " " %12s "now" " " %12s "difference"
         quietly sort `id'
         local shown 0
         forvalues i = 1/`=_N' {
             if `shown' < `list' & inlist(`status'[`i'], "outside", "missing") {
                 _driftcheck_idtext `i' "`id'"
                 display as text "  " %-22s abbrev(`"`r(text)'"', 22) as result ///
-                    %12.0g `ref'[`i'] %12.0g `var'[`i'] %12.0g `diff'[`i']
+                    " " %12.0g `ref'[`i'] " " %12.0g `var'[`i'] " " %12.0g `diff'[`i']
                 local ++shown
             }
         }
@@ -1183,12 +1183,12 @@ program define _driftcheck_estimates, rclass
         as text ", now " as result %10.3g `cond_now'
     if `nb' | `nse' {
         display as text _n "Terms that differ (first `list'):"
-        display as text "  " %-26s "term" %12s "b ref" %12s "b now" %10s "SE ratio"
+        display as text "  " %-26s "term" " " %12s "b ref" " " %12s "b now" " " %10s "SE ratio"
         local shown 0
         forvalues i = 1/`=_N' {
             if `shown' < `list' & (`out'[`i'] | `seout'[`i']) {
-                display as text "  " %-26s abbrev(term[`i'], 26) as result %12.0g b_ref[`i'] ///
-                    %12.0g b[`i'] %10.3f se[`i'] / se_ref[`i']
+                display as text "  " %-26s abbrev(term[`i'], 26) as result " " %12.0g b_ref[`i'] ///
+                    " " %12.0g b[`i'] " " %10.3f se[`i'] / se_ref[`i']
                 local ++shown
             }
         }

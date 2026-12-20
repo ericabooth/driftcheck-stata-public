@@ -93,9 +93,9 @@ net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftchec
 help driftcheck
 ```
 
-`net get` copies the two example files to the working directory. driftcheck
-uses Python's standard library for SHA-256 hashes; see `help python` to set
-Python up. No Python packages are needed.
+`net get` copies the example data files and `driftcheck_examples.do` to the
+working directory. driftcheck uses Python's standard library for SHA-256
+hashes; see `help python` to set Python up. No Python packages are needed.
 
 ## Quick start
 
@@ -139,6 +139,33 @@ driftcheck stops: 1 check(s) failed; driftcheck labels shows the rows
 
 `driftcheck labels barrier using key_ref, id(id) minagree(0.95) nostop`
 then lists the three changed codes and the one missing answer.
+
+## Examples
+
+`driftcheck_examples.do` walks through nine applied scenarios. Each one is
+self-contained and opens with a comment on the situation, what goes in the
+reference, and what to look at in the output. After `net get driftcheck`
+(or from a clone of this repository), type `do driftcheck_examples.do`; it
+writes its files to a folder under `c(tmpdir)`.
+
+a. Codes an LLM assigned to case notes: freeze, the scorecard, the changed
+   rows, and the scorecard saved to Excel.
+b. Numbers an LLM pulled from a published report: twenty County Health
+   Rankings & Roadmaps 2025 state values in `driftcheck_published.csv`,
+   compared with an illustrative set of LLM answers at two tolerances, with
+   the digit checks.
+c. Figures an LLM looked up or computed from an agency file (the auto data
+   stand in for it), checked against the values Stata computes.
+d. Results from code an LLM wrote: a reviewed regression, then rewrites that
+   change the sample or add a covariate and stop the do-file.
+e. A do-file an LLM edited that lost its `set seed` line.
+f. A downloaded file: its saved hash, a changed copy, and an error page saved
+   under the data file's name.
+g. Survey weights an LLM helped build: frozen weighted margins, then an
+   edited weight that moves them.
+h. Replicate runs: a stop rule from simulated reruns compared with a fixed
+   `minagree()`.
+i. How many test items you need, with `driftcheck power`.
 
 ## Choosing the threshold
 
