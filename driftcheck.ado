@@ -1,4 +1,4 @@
-*! version 0.2.0  2026-12-20  Eric A. Booth, Sr Researcher, Texas 2036
+*! version 0.2.1  2026-12-20  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
 * version 16.0 suffices for the Stata commands used; Python must be set up
 * (see -help python-), because hashes are SHA-256 computed by Python.

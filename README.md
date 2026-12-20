@@ -37,6 +37,37 @@ range those reruns showed.
 still gives the answers a person already verified, so the quality of the check
 depends on the care that went into the reference.
 
+## How the check works
+
+<p align="center"><img src="docs/img/driftcheck_concept.png" width="340" alt="Each new batch of LLM answers is compared with the same reference dataset; batches inside the usual range on reruns pass, and a batch below it stops the do-file"></p>
+
+Each new batch of LLM answers is compared with the same reference dataset (here,
+20 case notes whose codes a person checked). A batch inside the range seen when
+the same LLM version is run again passes. For a batch below that range,
+`driftcheck` stops the do-file before the analysis uses the answers.
+
+<p align="center"><img src="docs/img/app_driftcheck_flipmap.png" width="720" alt="Flip map: twenty checked records by twenty runs; version A changes are scattered, version B changes the same records in nearly every run"></p>
+
+Why one rerun is not enough. Rows are 20 checked records and columns are 20
+runs; a dark tile is an answer that differs from the reference. Runs 1 to 10
+come from one LLM version and agree on 85 to 100 percent of records with no
+change at the vendor, so a fixed 95 percent rule would have stopped run 5 for
+no real reason. Runs 11 to 20 come from a later version that changes the
+same four records in nearly every run. Simulated data.
+
+<p align="center">
+<img src="docs/img/app_driftcheck_refsize.png" width="400" alt="Change rate that a clean rerun cannot rule out, by the number of records in the reference">
+<img src="docs/img/app_driftcheck_tolerance.png" width="400" alt="Tolerance rule for numbers: a fixed allowed difference below 1 and a relative one above 1">
+</p>
+
+Left: if every record in a rerun agrees, the change rate that still cannot be
+ruled out falls from 14 percent with 20 records to 6 percent with 50 and 3
+percent with 100 (`driftcheck power` sizes the reference for you). Right: the
+rule `driftcheck values` uses for numbers, shown for a tolerance of 0.01: a
+fixed allowed difference for values below 1 and a relative one above 1.
+Simulated data. All four charts are from Booth and Teas, *Applied Evaluation
+with Stata* (Chapter 13 and Appendix F).
+
 Most users need two commands:
 
 - **`driftcheck freeze using notes_ref`** saves the data in memory as the
@@ -249,11 +280,27 @@ an edited log, the scorecard's Excel and CSV output, and the error codes.
 Run it in batch from a scratch directory and pass the package folder
 (`stata-mp -b do test_driftcheck.do "<package folder>"`). Stata names the
 log after the last argument; it ends with `ALL DRIFTCHECK TESTS PASSED`.
+`tests/battery_<group>.do` adds a fuller battery in ten groups (core, labels,
+silent, values, scorecard, estimates, weights, codefile, invpowlog,
+examples) that checks every subcommand and option against hand
+calculations. Run each through a short wrapper do-file that sets
+`global pkgroot "<package folder>"` and then runs the group file; each log
+ends with `BATTERY <group> PASSED`.
 Tested on macOS with StataNow 19.5 and Python 3.9, with `varabbrev` on and
-off.
+off; on Stata 16 without Python, `driftcheck` stops with r(198) and says
+Python is needed.
 
 ## Changelog
 
+- 0.2.1 (2026-12-20): fixes for about 35 bugs found by a new test battery
+  (`tests/`, ten groups), among them a commented-out `set seed` counted as
+  a seed, `weights` saving an empty sample, `saving()` failing on a
+  variable named `status`, `verifylog` failing on a line without a tab,
+  and the scorecard ignoring an edited reference under `nostop`. `values`
+  now stops with r(2000) when no rows match, as `labels` does. New
+  `driftcheck_examples.do` (nine applied scenarios) and
+  `driftcheck_published.csv` (20 County Health Rankings 2025 state values),
+  shipped with `net get`.
 - 0.2.0 (2026-12-20): the scorecard is the default; new subcommands
   `estimates`, `weights`, `code`, `file`, `invariance`, `power`, and
   `verifylog`; `freeze` stores replicate runs and LLM settings; `labels`

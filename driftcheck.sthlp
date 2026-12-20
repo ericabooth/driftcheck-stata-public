@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.2.0  2026-12-20}{...}
+{* *! version 0.2.1  2026-12-20}{...}
 {vieweralsosee "[D] datasignature" "help datasignature"}{...}
 {vieweralsosee "[R] kappa" "help kappa"}{...}
 {vieweralsosee "[R] symmetry" "help symmetry"}{...}
