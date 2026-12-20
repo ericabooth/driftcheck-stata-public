@@ -401,6 +401,11 @@ program define _driftcheck_freeze, rclass
         char _dta[driftcheck_band_max] "`=strofreal(`max', "%18.0g")'"
         char _dta[driftcheck_band_R] "`R'"
     }
+    else {
+        foreach x in band_var band_p band_min band_max band_R {
+            char _dta[driftcheck_`x']
+        }
+    }
     quietly datasignature set, reset
     local sig `"`r(datasignature)'"'
     quietly save `"`using'"', `replace'
@@ -1714,6 +1719,14 @@ program define _driftcheck_power, rclass
         display as error "p0() must be in (0, 1] and drop() between 0 and p0()"
         exit 198
     }
+    if `alpha' <= 0 | `alpha' >= 0.5 {
+        display as error "alpha() must be between 0 and 0.5"
+        exit 198
+    }
+    if `power' <= 0 | `power' >= 1 {
+        display as error "power() must be between 0 and 1"
+        exit 198
+    }
     display as text "If every row agrees, change rates up to these cannot be ruled out"
     display as text "(one-sided " as result "`=100*(1-`alpha')'" as text "% exact bound):"
     display as text "  " %8s "rows" %14s "up to"
@@ -2053,6 +2066,12 @@ void _driftcheck_splitlast(string scalar line)
     t = tokens(line, char(9))
     t = select(t, t :!= char(9))
     p = strrpos(line, char(9))
+    if (cols(t) < 2) {
+        st_local("hashfield", "")
+        st_local("prevfield", "")
+        st_local("body", line)
+        return
+    }
     st_local("hashfield", t[cols(t)])
     st_local("prevfield", t[cols(t) - 1])
     st_local("body", substr(line, 1, p - 1))
