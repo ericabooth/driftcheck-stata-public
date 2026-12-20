@@ -605,12 +605,17 @@ capture driftcheck weights freeze w
 assert _rc == 100
 capture driftcheck weights w
 assert _rc == 100
+* these checks assume varabbrev off (abbreviations refused); keep the
+* caller's setting and restore it afterward
+local _va = c(varabbrev)
+quietly set varabbrev off
 * varabbrev off: an abbreviation of a variable name is refused
 generate double wlong = 1
 capture driftcheck weights wlon using bad
 assert _rc == 111
 capture driftcheck weights freeze wlong using bad, margins(foreig)
 assert _rc == 111
+quietly set varabbrev `_va'
 capture driftcheck weights
 assert _rc == 100
 

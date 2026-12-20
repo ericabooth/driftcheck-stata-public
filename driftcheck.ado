@@ -883,7 +883,8 @@ program define _driftcheck_values, rclass
     quietly replace `status' = "outside" if _merge == 3 & `status' == ""
     quietly count if _merge != 1
     local N = r(N)
-    if `N' == 0 {
+    quietly count if _merge == 3
+    if r(N) == 0 {
         restore
         display as error "no rows of the reference match the rows in memory on id()"
         exit 2000

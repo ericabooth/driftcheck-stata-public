@@ -610,6 +610,10 @@ drop bcode
 rename scode bcode
 capture driftcheck bcode using num_ref, id(id) minagree(0.5)
 assert _rc == 109
+* these checks assume varabbrev off (abbreviations refused); keep the
+* caller's setting and restore it afterward
+local _va = c(varabbrev)
+quietly set varabbrev off
 * varabbrev: bar is not barrier
 import delimited using rerun.csv, clear varnames(1) stringcols(2)
 capture driftcheck bar using key_ref, id(id) minagree(0.5)
@@ -618,6 +622,7 @@ capture driftcheck scorecard bar using key_ref, id(id) minagree(0.5)
 assert _rc == 111
 capture driftcheck barrier using key_ref, id(i) minagree(0.5)
 assert _rc == 111
+quietly set varabbrev `_va'
 * values mode: tolerance() below zero
 clear
 set obs 5
@@ -1514,8 +1519,8 @@ assert v8[3] == "stops=1" & v9[3] == "stop"
 * Test scorecard-32: errors from the merge and from margin()
 * ==============================================================================
 * verifies: id missing in the reference 111, reference not unique 459, no
-* matching rows (labels mode stops with r(2000) as driftcheck labels does;
-* values mode counts every reference row as missing, so r(9)), numeric id
+* matching rows (labels and values modes both stop with r(2000), as
+* driftcheck labels and driftcheck values do), numeric id
 * against string id 106, margin() 109
 display as text "{hline 70}"
 display as text "TEST scorecard-32: merge and margin errors"
@@ -1540,9 +1545,7 @@ set obs 5
 generate id = _n + 1000
 generate double x = _n
 capture driftcheck x using tiny_ref, id(id) values saving(sc.dta, replace)
-assert _rc == 9
-scrow sc.dta "Values within tolerance"
-assert `"`r(result)'"' == "0 of 5; largest difference ."
+assert _rc == 2000
 * a string id in memory against a numeric one in the reference
 import delimited using rerun.csv, clear varnames(1) stringcols(2)
 tostring id, replace

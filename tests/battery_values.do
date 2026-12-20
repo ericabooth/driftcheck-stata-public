@@ -342,15 +342,15 @@ replace x = .
 driftcheck values x using v4_ref, id(id) nostop
 assert r(N) == 7 & r(missing) == 4 & r(within) == 3 & r(outside) == 0
 assert missing(r(maxdiff))
-* ids that do not overlap at all: every reference row is missing now
+* ids that do not overlap at all: no row matches, so the run stops with
+* r(2000), as driftcheck labels does (reformatted ids, for example)
 clear
 input str2 id double x
 "zz" 1
 "yy" 2
 end
 capture driftcheck values x using v4_ref, id(id)
-assert _rc == 9
-assert r(N) == 7 & r(missing) == 7 & r(new) == 2 & r(within) == 0
+assert _rc == 2000
 
 * ==============================================================================
 * Test values-5: multi-variable id with value labels, and list()

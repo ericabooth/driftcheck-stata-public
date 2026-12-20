@@ -557,10 +557,15 @@ assert r(N) == 2 & r(consistent) == 1
 * idx as the item and id as the wording: both idx items disagree on ans2
 driftcheck invariance ans2, id(idx) variant(id) minagree(0)
 assert r(N) == 2 & r(consistent) == 0
+* these checks assume varabbrev off (abbreviations refused); keep the
+* caller's setting and restore it afterward
+local _va = c(varabbrev)
+quietly set varabbrev off
 capture driftcheck invariance an, id(id) variant(v) minagree(0)
 assert _rc == 111
 capture driftcheck invariance ans, id(id) variant(var) minagree(0)
 assert _rc == 111
+quietly set varabbrev `_va'
 
 * ==============================================================================
 * Test invpowlog-9: the zero-change bound 1 - alpha^(1/n) printed by power

@@ -405,8 +405,13 @@ rcof `"driftcheck freeze using e1_ref, answer(barrier) replicates(code)"' == 109
 rcof `"driftcheck freeze using e1_ref, answer(barrier) replicates(run2 code)"' == 109
 rcof `"driftcheck freeze using e1_ref, answer(code) replicates(run2)"' == 109
 rcof `"driftcheck freeze using e1_ref, answer(barrier) replicates(no_such_var)"' == 111
+* these checks assume varabbrev off (abbreviations refused); keep the
+* caller's setting and restore it afterward
+local _va = c(varabbrev)
+quietly set varabbrev off
 * varabbrev is off, so answer(barr) does not name barrier
 rcof `"driftcheck freeze using e1_ref, answer(barr) replicates(run2)"' == 111
+quietly set varabbrev `_va'
 capture confirm new file e1_ref.dta
 assert _rc == 0
 preserve
