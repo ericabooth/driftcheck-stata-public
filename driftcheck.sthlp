@@ -819,6 +819,18 @@ Rank-normalization, folding, and localization: An improved R-hat for
 assessing convergence of MCMC.  {it:Bayesian Analysis} 16: 667-718.
 
 
+{title:Companion book}
+
+{pstd}
+{cmd:driftcheck} is used in Chapter 13 and Appendix F of:{p_end}
+
+{phang}
+Booth, E. A., and E. Teas.  January 2027.
+{it:Applied Program Evaluation Using Stata: A Practical Workflow from Data to}
+{it:Deliverables}.  Austin, TX: Applied Evidence Press.
+{browse "https://ericabooth.github.io/applied-evaluation-stata/"}{p_end}
+
+
 {marker author}{...}
 {title:Author}
 

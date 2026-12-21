@@ -65,8 +65,8 @@ ruled out falls from 14 percent with 20 records to 6 percent with 50 and 3
 percent with 100 (`driftcheck power` sizes the reference for you). Right: the
 rule `driftcheck values` uses for numbers, shown for a tolerance of 0.01: a
 fixed allowed difference for values below 1 and a relative one above 1.
-Simulated data. All four charts are from Booth and Teas, *Applied Evaluation
-with Stata* (Chapter 13 and Appendix F).
+Simulated data. All four charts are from Booth and Teas, *Applied Program
+Evaluation Using Stata* (Chapter 13 and Appendix F).
 
 Most users need two commands:
 
@@ -312,6 +312,14 @@ Python is needed.
   for SHA-256 hashes.
 - 0.1.1 (2026-12-09): help and README corrections.
 - 0.1.0 (2026-12-09): first release.
+
+## Companion book
+
+`driftcheck` is used in Chapter 13 and Appendix F of:
+
+Booth, E. A., and E. Teas. January 2027. *Applied Program Evaluation Using Stata:
+A Practical Workflow from Data to Deliverables*. Austin, TX: Applied Evidence Press.
+<https://ericabooth.github.io/applied-evaluation-stata/>
 
 ## Author and license
 
