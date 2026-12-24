@@ -30,8 +30,8 @@ is detected. Each time you rerun the LLM on the test items, or rerun code built
 on its answers, `driftcheck` matches the new answers to the reference row by
 row and stops the do-file with `r(9)` when too many changed: below a share of
 matching answers you set in advance, outside a tolerance for numbers, or, if
-you saved several reruns of the same LLM version with the reference, below the
-range those reruns showed.
+you saved several reruns of the same LLM version with the reference, with less
+agreement than those reruns make likely.
 
 `driftcheck` does not judge whether an answer is true. It checks that the LLM
 still gives the answers a person already verified, so the quality of the check
@@ -39,12 +39,13 @@ depends on the care that went into the reference.
 
 ## How the check works
 
-<p align="center"><img src="docs/img/driftcheck_concept.png" width="340" alt="Each new batch of LLM answers is compared with the same reference dataset; batches inside the usual range on reruns pass, and a batch below it stops the do-file"></p>
+<p align="center"><img src="docs/img/driftcheck_concept.png" width="340" alt="Each new batch of LLM answers is compared with the same reference dataset; batches that agree about as often as reruns of the same LLM version pass, and a batch with much lower agreement stops the do-file"></p>
 
 Each new batch of LLM answers is compared with the same reference dataset (here,
-20 case notes whose codes a person checked). A batch inside the range seen when
-the same LLM version is run again passes. For a batch below that range,
-`driftcheck` stops the do-file before the analysis uses the answers.
+20 case notes whose codes a person checked). A batch that agrees about as often
+as reruns of the same LLM version do (the shaded band) passes. When agreement is
+lower than those reruns make likely, `driftcheck` stops the do-file before the
+analysis uses the answers.
 
 <p align="center"><img src="docs/img/app_driftcheck_flipmap.png" width="720" alt="Flip map: twenty checked records by twenty runs; version A changes are scattered, version B changes the same records in nearly every run"></p>
 
@@ -119,7 +120,7 @@ later edits, add `log()` to each check and confirm the log with
 ## Install
 
 ```stata
-net install driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/") replace force
+net install driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/") replace
 net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/") replace
 help driftcheck
 ```
@@ -169,7 +170,8 @@ driftcheck stops: 1 check(s) failed; driftcheck labels shows the rows
 ```
 
 `driftcheck labels barrier using key_ref, id(id) minagree(0.95) nostop`
-then lists the three changed codes and the one missing answer.
+then lists the three changed codes and counts the one missing answer. Add
+`saving()` to see which row it is.
 
 ## Examples
 
@@ -277,9 +279,11 @@ replicate-run test in both directions, the silent-drift checks, digit
 checks, estimates after a changed sample and changed standard errors,
 weights after broken margins, seeds in do-files, error pages saved as data,
 an edited log, the scorecard's Excel and CSV output, and the error codes.
-Run it in batch from a scratch directory and pass the package folder
-(`stata-mp -b do test_driftcheck.do "<package folder>"`). Stata names the
-log after the last argument; it ends with `ALL DRIFTCHECK TESTS PASSED`.
+Run it in batch from a scratch directory, with the package folder in the path
+and as the argument
+(`stata-mp -b do "<package folder>/test_driftcheck.do" "<package folder>"`).
+Stata names the log after the last argument; it ends with
+`ALL DRIFTCHECK TESTS PASSED`.
 `tests/battery_<group>.do` adds a fuller battery in ten groups (core, labels,
 silent, values, scorecard, estimates, weights, codefile, invpowlog,
 examples) that checks every subcommand and option against hand

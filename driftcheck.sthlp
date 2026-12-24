@@ -62,9 +62,10 @@
 {pstd}{it:setting_options} record how the answers were produced: {cmd:llm()},
 {cmd:fingerprint()}, {cmd:temperature()}, {cmd:seed()}, and {cmd:prompt()}.
 {it:check_options} are the options of {cmd:labels} (or, with {cmd:values}, of
-{cmd:values}), such as {cmd:gold()}, {cmd:holdout()}, {cmd:canary()},
-{cmd:margin()}, {cmd:prob()}, {cmd:tolerance()}, and {cmd:digits()}.  The full
-syntax of each subcommand is under {help driftcheck##options:Options}.{p_end}
+{cmd:values}) other than {cmd:list()}, such as {cmd:gold()}, {cmd:holdout()},
+{cmd:canary()}, {cmd:margin()}, {cmd:prob()}, {cmd:tolerance()}, and
+{cmd:digits()}.  The full syntax of each subcommand is under
+{help driftcheck##options:Options}.{p_end}
 
 {pstd}
 {bf:Requirements.}  Stata 16 or newer with Python set up (see
@@ -106,7 +107,7 @@ built on its answers, {cmd:driftcheck} matches the new answers to the reference
 row by row and stops the do-file with {cmd:r(9)} when too many changed: below a
 share of matching answers you set in advance, outside a tolerance for numbers,
 or, if you saved several reruns of the same LLM version with the reference,
-below the range those reruns showed.
+with less agreement than those reruns make likely.
 
 {pstd}
 {cmd:driftcheck} does not judge whether an answer is true.  It checks that the
@@ -294,7 +295,8 @@ both files.  With {cmd:gold()}, driftcheck reports the Brier score then and
 now.
 
 {phang}
-{cmd:list(}{it:#}{cmd:)} lists up to {it:#} rows whose answer changed.
+{cmd:list(}{it:#}{cmd:)} ({cmd:labels} only, not the scorecard) lists up to
+{it:#} rows whose answer changed.  The default is 10.
 
 {phang}
 {cmd:saving(}{it:file}[{cmd:, replace}]{cmd:)} for {cmd:labels} saves one row
@@ -433,13 +435,15 @@ every wording must reach {cmd:minagree()}.
 
 {p 8 16 2}
 {cmd:driftcheck power} [{cmd:,} {cmd:n(}{it:numlist}{cmd:)} {cmd:p0(}{it:#}{cmd:)}
-{cmd:drop(}{it:#}{cmd:)} {cmd:alpha(}{it:#}{cmd:)} {cmd:power(}{it:#}{cmd:)}]
+{cmd:drop(}{it:#}{cmd:)} {cmd:alpha(}{it:#}{cmd:)} {cmd:power(}{it:#}{cmd:)}
+{cmd:maxn(}{it:#}{cmd:)}]
 
 {pstd}
 Prints, for each reference size in {cmd:n()}, the largest change rate that a
 check with no changed rows cannot rule out (one-sided exact bound
 {bind:1 - alpha^(1/n)}), and the number of rows a one-sided exact test needs
 to detect a fall in agreement from {cmd:p0()} to {cmd:p0()} - {cmd:drop()}.
+The search for that number stops at {cmd:maxn()} rows (default 2000).
 
 {dlgtab:verifylog}
 
@@ -447,8 +451,10 @@ to detect a fall in agreement from {cmd:p0()} to {cmd:p0()} - {cmd:drop()}.
 {cmd:driftcheck verifylog using} {it:file}
 
 {pstd}
-Recomputes the hash chain of a log written by {cmd:log()} and stops when any
-line was edited, removed, or reordered.
+Recomputes the hash chain of a log written by {cmd:log()} and stops when a
+line was edited or reordered, or when a line with lines after it was removed.
+It cannot detect lines cut from the end of the file; to guard against that,
+keep a copy of the last hash.
 
 
 {marker methods}{...}
@@ -510,9 +516,9 @@ produced differently; they do not show that any value is wrong.
 {bf:The hash-chained log.}  {cmd:log()} appends one tab-separated line per
 check: sequence, time, check, reference, LLM, fingerprint, N, statistic,
 status, details, the previous line's hash, and the SHA-256 of all of these.
-Because each line includes the hash of the line before it, editing or
-deleting a line breaks the chain from that point, and {cmd:verifylog}
-reports where.
+Because each line includes the hash of the line before it, editing a line, or
+deleting one that has lines after it, breaks the chain from that point, and
+{cmd:verifylog} reports where.
 
 
 {marker tips}{...}
@@ -574,9 +580,10 @@ square root of the number of replications.
 {bf:Defaults that differ between languages.}  scikit-learn's
 {cmd:LogisticRegression} applies an L2 penalty by default, so its
 coefficients differ from Stata's {cmd:logit} unless the penalty is turned
-off.  Quantiles differ by definition: {cmd:pctile}, {cmd:_pctile}, and
-{cmd:centile} offer {cmd:altdef}, and R and NumPy each default to different
-ones of the nine definitions in Hyndman and Fan (1996).
+off.  Quantiles differ by definition.  Of the nine in Hyndman and Fan (1996),
+{cmd:pctile} and {cmd:_pctile} use the second, or the sixth with
+{cmd:altdef}; {cmd:centile} uses the sixth; and R and NumPy use the seventh
+by default.
 
 {phang}
 {bf:Lasso and variable selection.}  Compare the set of selected variables
@@ -673,6 +680,7 @@ baseline against a noise floor from replicate samples.
 {phang2}{cmd:. driftcheck power, p0(0.95) drop(0.10)}{p_end}
 
 {pstd}Keep a log of every check, and confirm it later{p_end}
+{phang2}{cmd:. import delimited using driftcheck_rerun.csv, clear}{p_end}
 {phang2}{cmd:. driftcheck barrier using key_ref, id(id) minagree(0.75) log(driftcheck.log)}{p_end}
 {phang2}{cmd:. driftcheck verifylog using driftcheck.log}{p_end}
 
