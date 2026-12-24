@@ -296,25 +296,19 @@ Python is needed.
 
 ## Changelog
 
-- 0.2.1 (2026-12-20): fixes for about 35 bugs found by a new test battery
-  (`tests/`, ten groups), among them a commented-out `set seed` counted as
-  a seed, `weights` saving an empty sample, `saving()` failing on a
-  variable named `status`, `verifylog` failing on a line without a tab,
-  and the scorecard ignoring an edited reference under `nostop`. `values`
-  now stops with r(2000) when no rows match, as `labels` does. New
-  `driftcheck_examples.do` (nine applied scenarios) and
+- 0.2.1 (2026-12-20): `driftcheck_examples.do` (nine applied scenarios) and
   `driftcheck_published.csv` (20 County Health Rankings 2025 state values),
-  shipped with `net get`.
-- 0.2.0 (2026-12-20): the scorecard is the default; new subcommands
+  both copied with `net get`. `values` stops with r(2000) when no rows match,
+  as `labels` does.
+- 0.2.0 (2026-12-20): the scorecard is the default. New subcommands
   `estimates`, `weights`, `code`, `file`, `invariance`, `power`, and
-  `verifylog`; `freeze` stores replicate runs and LLM settings; `labels`
-  adds intervals, AC1, Stuart-Maxwell, the two-sided replicate-run test,
-  gold, holdout, canary, margin, and Brier checks; `values` adds digit
-  checks; `log()` writes a hash-chained log. `minagree()` no longer
-  defaults to 1: give it or freeze replicate runs. An unsigned reference
-  stops the run unless `allowunsigned` is given. Python is now required,
-  for SHA-256 hashes.
-- 0.1.1 (2026-12-09): help and README corrections.
+  `verifylog`. `freeze` stores replicate runs and LLM settings. `labels`
+  adds intervals, AC1, Stuart-Maxwell, the two-sided replicate-run test, and
+  gold, holdout, canary, margin, and Brier checks. `values` adds digit
+  checks. `log()` writes a hash-chained log. Give `minagree()` or save
+  replicate runs; an unsigned reference needs `allowunsigned`. Python is
+  required, for SHA-256 hashes.
+- 0.1.1 (2026-12-09): documentation update.
 - 0.1.0 (2026-12-09): first release.
 
 ## Companion book
