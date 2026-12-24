@@ -1152,7 +1152,6 @@ assert r(power) < 0.80
 * Verified: a foreign line with no tab appended to a ledger (or a non-ledger
 * line the ledger was started on) is a broken entry: verifylog stops with
 * r(9) at that entry, as it does for any other edit.
-* BUG: verifylog fails with Mata error r(3301) on a line without a tab
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST invpowlog-22: verifylog on a line without a tab"
@@ -1160,7 +1159,6 @@ copy lay.log junk.log, replace
 file open fh using junk.log, write text append
 file write fh "hello" _n
 file close fh
-* BUG: verifylog fails with Mata error r(3301) on a line without a tab
 capture driftcheck verifylog using junk.log
 assert _rc == 9
 assert r(broken) == 3 & r(N) == 3
@@ -1169,12 +1167,9 @@ assert r(broken) == 3 & r(N) == 3
 * Test invpowlog-23: power refuses alpha() and power() outside their range
 * Verified: alpha() outside (0, 0.5) and power() outside (0, 1) give r(198),
 * as labels does for alpha().
-* BUG: power accepts alpha(0) (prints a "100%" bound and a rows-needed answer
-* that comes from floating-point underflow) and power(0)
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST invpowlog-23: power alpha() and power() ranges"
-* BUG: power does not validate alpha() or power()
 foreach o in "alpha(0)" "alpha(-0.1)" "alpha(0.5)" "alpha(1.5)" "power(0)" "power(1.5)" {
     capture driftcheck power, `o' n(5) maxn(10)
     assert _rc == 198

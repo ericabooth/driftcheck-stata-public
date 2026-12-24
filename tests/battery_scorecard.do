@@ -1106,7 +1106,7 @@ readtable align.log
 generate p1 = strpos(line, "|")
 generate p2 = p1 + strpos(substr(line, p1 + 1, .), "|")
 assert p1 == 31
-* BUG: wrapped piece can be 38 characters wide, which pushes the second | to column 72
+* the second | stays in column 71
 assert p2 == 71
 
 * ==============================================================================
@@ -1121,10 +1121,8 @@ capture driftcheck labels barrier using edited_ref, id(id) minagree(0.5) nostop
 assert _rc == 9
 capture driftcheck labels barrier using unsigned_ref, id(id) minagree(0.5) nostop
 assert _rc == 9
-* BUG: scorecard with nostop does not stop on an edited reference
 capture driftcheck barrier using edited_ref, id(id) minagree(0.5) nostop
 assert _rc == 9
-* BUG: scorecard with nostop does not stop on an unsigned reference
 capture driftcheck barrier using unsigned_ref, id(id) minagree(0.5) nostop
 assert _rc == 9
 
@@ -1147,13 +1145,13 @@ assert r(warnings) == 0
 assert r(p_lastdigit) < 0.05
 assert r(p_heap) < 0.05
 driftcheck u using u_ref, id(id) values digits(2) tolerance(0.1) saving(sc.dta, replace)
-* BUG: scorecard digit checks warn when driftcheck values does not
+* no warning, as with driftcheck values
 assert r(warnings) == 0
 scrow sc.dta "Final digits even?"
-* BUG: the final-digit row warns though the reference digits were just as uneven
+* the reference digits were just as uneven
 assert "`r(status)'" == "pass"
 scrow sc.dta "More values end in 0 or 5?"
-* BUG: the 0-or-5 row warns though fewer values now end in 0 or 5
+* fewer values now end in 0 or 5
 assert "`r(status)'" == "pass"
 
 * ==============================================================================
@@ -1165,7 +1163,7 @@ display as text "TEST scorecard-22: settings not stored at freeze"
 import delimited using rerun.csv, clear varnames(1) stringcols(2)
 driftcheck barrier using plain_ref, id(id) minagree(0.5) llm("gpt-x-2026-06-01") saving(sc.dta, replace)
 scrow sc.dta "LLM settings"
-* BUG: the row says "same as at freeze" though plain_ref stores no settings
+* plain_ref stores no settings
 assert `"`r(result)'"' != "same as at freeze"
 
 * ==============================================================================
@@ -1178,7 +1176,6 @@ use sil_now, clear
 replace margin = 0.9
 driftcheck barrier using sil_ref, id(id) minagree(0.5) margin(margin) saving(sc.dta, replace)
 scrow sc.dta "Less sure of same answers?"
-* BUG: identical margins give "not checked; add margin()" though margin() was given
 assert "`r(status)'" == "pass"
 
 * ==============================================================================
@@ -1456,7 +1453,7 @@ scrow sc.dta "Final digits even?"
 assert `"`r(result)'"' == "not checked; needs 30 or more values"
 scrow sc.dta "More values end in 0 or 5?"
 assert "`r(status)'" == "-"
-* BUG: the 0-or-5 row gives the Benford reason when there are no values to test
+* no values to test, so the row does not give the Benford reason
 assert strpos(`"`r(result)'"', "100-fold") == 0
 
 * ==============================================================================
@@ -1645,7 +1642,7 @@ import delimited using rerun.csv, clear varnames(1) stringcols(2)
 driftcheck barrier using h0_ref, id(id) minagree(0.5) holdout(holdout) saving(sc.dta, replace)
 scrow sc.dta "Sealed holdout"
 assert "`r(status)'" == "-"
-* BUG: a check that could not run asks for an option that was given
+* the row does not ask for an option that was given
 assert strpos(`"`r(result)'"', "add holdout()") == 0
 
 * --- clean up ----------------------------------------------------------------

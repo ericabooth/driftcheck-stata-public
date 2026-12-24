@@ -1094,7 +1094,7 @@ expect
 assert $e_unm == 2
 assert r(terms_unmatched) == 2
 assert r(N_terms_outside) == 0
-* BUG: Jaccard ignores terms in one result only (a,b shared of a,b,c,d = 0.5)
+* the Jaccard index counts terms found in one result only (a,b shared of a,b,c,d = 0.5)
 assert reldif($e_jac, 0.5) < 1e-12
 assert reldif(r(jaccard), 0.5) < 1e-12
 * the real regress with foreign dropped: 3 of 4 nonzero terms shared
@@ -1106,7 +1106,6 @@ regress price mpg weight
 driftcheck estimates using est_reg, nostop
 expect
 assert reldif($e_jac, 0.75) < 1e-12
-* BUG: Jaccard ignores terms in one result only
 assert reldif(r(jaccard), 0.75) < 1e-12
 
 * ==============================================================================
@@ -1404,7 +1403,6 @@ mkmat2 B1 V1, names(eqA:x eq1:_cons eq2:x eq2:_cons) b(1 2 1 2) se(1 1 1 1)
 fakeest, b(B1) v(V1)
 driftcheck estimates using est_eq, nostop
 expect
-* BUG: Jaccard ignores terms in one result only (checkr's jaccard line)
 checkr
 assert r(terms_unmatched) == 2
 sysuse auto, clear
@@ -1419,8 +1417,7 @@ local cn = r(cond_now)
 * the four base-outcome terms (3:o.mpg, 3o._cons) have zero variance
 indcondnz
 assert r(k) == 8
-* BUG: condition number counts round-off eigenvalues of zero-variance terms
-* (driftcheck reports about 2e18; the 8 informative terms give about 8.2e4)
+* the condition number uses the 8 informative terms (about 8.2e4)
 assert reldif(`cn', r(nz)) < 1e-6
 mlogit rep78 mpg, baseoutcome(1)
 expect
@@ -1429,7 +1426,6 @@ assert $e_unm == 8
 capture driftcheck estimates using est_mlog
 assert _rc == 9
 driftcheck estimates using est_mlog, nostop
-* BUG: Jaccard ignores terms in one result only (checkr's jaccard line)
 checkr
 ologit rep78 mpg
 matrix B0 = e(b)
@@ -1470,7 +1466,6 @@ logit foreign2 mpg weight
 expect
 assert $e_unm == 6
 driftcheck estimates using est_dv, nostop
-* BUG: Jaccard ignores terms in one result only (checkr's jaccard line)
 checkr
 assert r(terms_unmatched) == 6
 generate double price_copy = price
@@ -1495,7 +1490,6 @@ expect, tolerance(1e9) seratio(1e9)
 * 1b.rep78 -> 1.rep78 and 2.rep78 -> 2b.rep78
 assert $e_unm == 4
 driftcheck estimates using est_fv, nostop tolerance(1e9) seratio(1e9)
-* BUG: Jaccard ignores terms in one result only (checkr's jaccard line)
 checkr
 * a collinear duplicate: o.mpg_dup has b = 0 and se = 0
 generate double mpg_dup = mpg

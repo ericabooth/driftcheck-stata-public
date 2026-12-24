@@ -569,7 +569,7 @@ preserve
 use reband_ref, clear
 local c : char _dta[driftcheck_llm]
 assert "`c'" == ""
-* BUG: freeze without replicates() keeps band chars from a loaded reference
+* freeze without replicates() leaves no replicate-run chars in the reference
 foreach x in band_var band_p band_min band_max band_R {
     local c : char _dta[driftcheck_`x']
     assert "`c'" == ""

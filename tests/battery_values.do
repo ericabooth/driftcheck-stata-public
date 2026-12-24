@@ -1484,8 +1484,7 @@ local pb = r(p_ben_now)
 local pbr = r(p_ben_ref)
 mkpair v22_ref, id(id)
 driftcheck values x using v22_ref, id(id) digits(2) tolerance(1e6)
-* BUG: Benford first digit is wrong for values like 0.3, 0.6, 0.7 and 1000
-* (floor(x / 10^floor(log10(x))) gives 2, 5, 6 and 10), so r(p_benford) is off
+* first digits of values such as 0.3, 0.6, 0.7, and 1000 are counted correctly
 assert abs(r(p_benford) - `pb') < 1e-10
 
 * ==============================================================================
@@ -1505,7 +1504,6 @@ quietly driftcheck freeze using v23_a, replace
 restore
 capture erase v23_a_out.dta
 capture driftcheck values status using v23_a, id(id) saving(v23_a_out, replace)
-* BUG: saving() fails with r(110) when the variable is named status
 assert _rc == 0
 confirm file v23_a_out.dta
 rename status difference
@@ -1513,7 +1511,6 @@ preserve
 quietly driftcheck freeze using v23_b, replace
 restore
 capture driftcheck values difference using v23_b, id(id) saving(v23_b_out, replace)
-* BUG: saving() fails with r(110) when the variable is named difference
 assert _rc == 0
 confirm file v23_b_out.dta
 rename (difference id) (x status)
@@ -1521,7 +1518,6 @@ preserve
 quietly driftcheck freeze using v23_c, replace
 restore
 capture driftcheck values x using v23_c, id(status) saving(v23_c_out, replace)
-* BUG: saving() fails with r(110) when an id variable is named status
 assert _rc == 0
 confirm file v23_c_out.dta
 rename (x status) (abcdefghijabcdefghijabcdefghi id)
@@ -1529,7 +1525,6 @@ preserve
 quietly driftcheck freeze using v23_d, replace
 restore
 capture driftcheck values abcdefghijabcdefghijabcdefghi using v23_d, id(id) saving(v23_d_out, replace)
-* BUG: saving() fails with r(198) when the variable name has 29+ characters
 assert _rc == 0
 confirm file v23_d_out.dta
 

@@ -1,6 +1,6 @@
 * ==============================================================================
 * battery_silent.do: test battery for the silent-change options of
-* driftcheck labels (driftcheck 0.2.0)
+* driftcheck labels
 * Tests gold() accuracy, holdout() with gap(), canary(), margin() (one-sided
 * signed-rank test), prob() with gold() (Brier score), the settings options
 * llm() fingerprint() temperature() seed() prompt() against the reference
@@ -929,7 +929,7 @@ use ref_c20, clear
 drop if id == 3
 driftcheck labels ans using ref_c20, id(id) minagree(0.5) canary(can)
 assert r(missing) == 1
-* BUG: canary() ignores canary rows dropped from the data now (_merge == 3 filter)
+* a canary row that is missing from the data now counts as failed
 assert r(canary_failed) == 1
 assert r(warnings) == 1
 
@@ -946,7 +946,7 @@ driftcheck labels ans using ref_c20, id(id) minagree(0.5) holdout(can)
 local ah24 = r(agree_holdout)
 local aw24 = r(agree_working)
 _eq `ah24' 0.75
-* BUG: a variable named in two silent options fails with r(111) (renamed twice)
+* one variable may serve in two options
 driftcheck labels ans using ref_c20, id(id) minagree(0.5) holdout(can) canary(can)
 _eq r(agree_holdout) `ah24'
 _eq r(agree_working) `aw24'
@@ -963,7 +963,7 @@ use ref_n, clear
 rename gold gold_answer_checked_by_a_person
 driftcheck freeze using ref_long
 drop gold_answer_checked_by_a_person
-* BUG: gold() fails on names longer than 27 characters (_dcr_ prefix)
+* gold() accepts a variable name longer than 27 characters
 capture noisily driftcheck labels code using ref_long, id(id) minagree(0.1) gold(gold_answer_checked_by_a_person)
 assert _rc == 0
 _eq r(gold_ref) 5/6

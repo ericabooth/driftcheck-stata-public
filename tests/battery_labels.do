@@ -1,5 +1,5 @@
 * ==============================================================================
-* battery_labels.do: test battery for driftcheck labels (driftcheck 0.2.0)
+* battery_labels.do: test battery for driftcheck labels
 * Tests every core option of driftcheck labels: minagree(), alpha(), level(),
 * list(), nostop, saving(), allowunsigned, and the replicate-run test against
 * a reference frozen with answer() and replicates().  It covers string,
@@ -957,11 +957,11 @@ use ms_ref, clear
 replace k = "z" + k
 capture noisily driftcheck labels s using ms_ref, id(k) minagree(0)
 local rcnomatch = _rc
-* BUG: no-match check is dead code; N counts reference-only rows, so it never fires
+* no row of the data matches the reference: r(2000)
 assert `rcnomatch' == 2000
 import delimited using "$pkgroot/driftcheck_rerun.csv", clear varnames(1) stringcols(2)
 foreach L in 99.9 99.99 40 {
-    * BUG: level() below 55, or like 99.9, makes the diff_ub bound call cii with a bad level
+    * levels below 55 and above 99 are valid
     assert `rc`=round(`L'*100)'' == 0
     driftcheck labels barrier using key_ref, id(id) minagree(0.5) level(`L')
     grab
@@ -1395,7 +1395,7 @@ assert r(same) == 7
 * Test labels-33: saving() with an answer variable whose name is 29 to 32
 * characters long (a valid Stata name)
 * Verifies the run succeeds and writes the file with status and the
-* reference answers.  (Kept last: see the BUG note.)
+* reference answers.
 * ==============================================================================
 display as text "{hline 70}" _n "TEST labels-33: saving() with a long variable name"
 clear
@@ -1408,7 +1408,6 @@ replace answer_with_a_very_long_name_xx = "no" in 1
 capture erase ln_out.dta
 capture noisily driftcheck labels answer_with_a_very_long_name_xx using ln_ref, ///
     id(id) minagree(0) saving(ln_out, replace)
-* BUG: saving() renames the reference answers to <var>_ref, which is not a valid name past 28 characters
 assert _rc == 0
 confirm file ln_out.dta
 use ln_out, clear

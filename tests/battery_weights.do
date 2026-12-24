@@ -110,9 +110,9 @@ program define _t_grep, rclass
     return scalar n = `n'
 end
 
-* Frozen shares and summaries are stored as float in 0.2.0 (see Test
-* weights-36), so values read back from a reference are compared at 1e-6;
-* results computed live (r(ess)) are compared at 1e-12.
+* Values read back from a reference are compared at 1e-6, and results computed
+* live (r(ess)) at 1e-12.  Test weights-36 checks that the reference keeps
+* double precision.
 
 * the weights used for most tests: nlsw88 with unequal weights
 capture program drop _t_data
@@ -881,7 +881,7 @@ driftcheck weights freeze w using wr24
 keep in 1/100
 _t_ess w one
 assert reldif(r(ess), `eref' / 2) < 1e-12
-* essdrop(1e-6), not smaller: the frozen ESS is a float in 0.2.0 (Test 36)
+* a small essdrop()
 driftcheck weights w using wr24, essdrop(1e-6)
 assert reldif(r(ess), `eref' / 2) < 1e-12
 assert reldif(r(ess_ref), `eref') < 1e-6
@@ -1142,15 +1142,13 @@ driftcheck weights w using wr31, margins(g) nostop
 assert r(margins_differ) == 2
 
 * ==============================================================================
-* Known bugs in driftcheck 0.2.0 (correct behavior asserted; these come last
-* so the tests above run first)
+* Edge cases of weights freeze
 * ==============================================================================
 
 * ==============================================================================
 * Test weights-32: help says the 99th percentile is stored in the reference
 * verified: a _summary row equals the 99th percentile (here p99 differs from
 * every other stored summary)
-* BUG: p99 is displayed but never saved to the reference
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-32: p99 stored"
@@ -1165,28 +1163,24 @@ driftcheck weights freeze w using wp99
 preserve
 use wp99, clear
 quietly count if margin == "_summary" & reldif(share, `p99') < 1e-6
-* BUG: p99 not stored in the frozen reference
 assert r(N) == 1
 restore
 
 * ==============================================================================
 * Test weights-33: freezing an empty sample is refused
 * verified: if/in that select no rows gives r(2000), as driftcheck freeze does
-* BUG: weights freeze saves a reference with n = 0 and a missing ESS
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-33: empty sample"
 sysuse auto, clear
 generate double w = 1
 capture driftcheck weights freeze w if price < 0 using wempty
-* BUG: empty sample frozen without error
 assert _rc == 2000
 
 * ==============================================================================
 * Test weights-34: a string margin variable is refused cleanly
 * verified: margins() with a string variable gives a type mismatch r(109)
 * before anything is computed
-* BUG: string margins fail mid-run with "<level> not found" r(111)
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-34: string margin"
@@ -1194,14 +1188,11 @@ sysuse auto, clear
 generate double w = 1
 generate str8 origin = cond(foreign, "foreign", "domestic")
 capture driftcheck weights freeze w using wstr, margins(origin)
-* BUG: string margin variable gives r(111) "domestic not found"
 assert _rc == 109
 
 * ==============================================================================
 * Test weights-35: a float margin with non-integer codes gets the right shares
 * verified: shares of codes 0.1 and 0.7 (float) equal the aweighted means
-* BUG: the 0.1 level gets share 0, because the float variable never equals
-* the double literal 0.1 in the if condition
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-35: float margin codes"
@@ -1214,7 +1205,6 @@ driftcheck weights freeze w using wfloat, margins(m)
 preserve
 use wfloat, clear
 quietly summarize share if margin == "m"
-* BUG: shares of a float margin with non-integer codes are wrong (sum 0.818)
 assert reldif(r(sum), 1) < 1e-6
 quietly summarize share if margin == "m" & level < 0.5
 assert reldif(r(mean), 10/55) < 1e-6
@@ -1224,8 +1214,6 @@ restore
 * Test weights-36: frozen shares and summaries keep double precision
 * verified: share is stored as double; the frozen ESS and sum of weights equal
 * the hand values to 1e-12 (a population-scale sum of weights included)
-* BUG: postfile declares "double level share", which makes only level a
-* double; share (all margin shares, n, sum, ESS, max, CV) is a float
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-36: double precision in the reference"
@@ -1239,7 +1227,6 @@ local sumw_h = r(sumw)
 driftcheck weights freeze w using wdbl
 preserve
 use wdbl, clear
-* BUG: share is stored as float
 assert "`: type share'" == "double"
 quietly summarize share if margin == "_summary" & level == 2, meanonly
 assert reldif(r(mean), `sumw_h') < 1e-12
@@ -1251,7 +1238,6 @@ restore
 * Test weights-37: a margin named twice is frozen once
 * verified: the reference has one row per (margin, level), so a compare with
 * the same margins() runs
-* BUG: margins(foreign foreign) writes duplicate rows; compare then fails r(459)
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-37: margin named twice"
@@ -1260,7 +1246,6 @@ generate double w = 1 + foreign
 driftcheck weights freeze w using wdup, margins(foreign foreign)
 preserve
 use wdup, clear
-* BUG: duplicate (margin, level) rows in the reference
 capture isid margin level
 assert _rc == 0
 restore
@@ -1271,15 +1256,12 @@ assert _rc == 0
 * Test weights-38: weights that sum to zero are refused at freeze
 * verified: all-zero weights give r(2000) (no weighted observations), as an
 * empty sample should
-* BUG: the reference is saved with missing shares and ESS; comparing the same
-* data then stops (r(9)) with 2 margins "differing" and an ESS warning
 * ==============================================================================
 display as text "{hline 70}"
 display as text "TEST weights-38: all-zero weights"
 sysuse auto, clear
 generate double w = 0
 capture driftcheck weights freeze w using wzero, margins(foreign)
-* BUG: all-zero weights frozen without error
 assert _rc == 2000
 
 display as result "BATTERY weights PASSED"

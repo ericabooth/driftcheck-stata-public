@@ -838,12 +838,11 @@ driftcheck code pyonly.do
 assert r(draws) == 0 & "`r(seeds)'" == "" & r(warnings) == 0
 
 * ==============================================================================
-* Known ado bugs: the assertions below state the correct behavior
+* Edge cases in reading a do-file
 * ==============================================================================
 
 * Test codefile-33: a variable named sample is not a random draw
 * verifies a do-file with "generate byte sample = e(sample)" and "keep if sample" passes with r(draws) 0
-* BUG: the sample command pattern matches a variable named sample, so the do-file stops with r(9)
 mkdo samplevar.do "sysuse auto, clear" "regress price mpg" ///
     "generate byte sample = e(sample)" "keep if sample"
 capture noisily driftcheck code samplevar.do
@@ -853,7 +852,6 @@ assert r(draws) == 0
 
 * Test codefile-34: a seed given by a macro is kept as written, not expanded in the checking session
 * verifies r(seeds) holds the literal macro text, and a changed macro name is caught by compare
-* BUG: set seed `sa' returns r(seeds) "" (and $myseed returns the session's value), so a changed seed is missed
 python: dc_write("mseed.do", "local sa 1<NL>set seed <BT>sa'<NL>generate u = runiform()<NL>")
 driftcheck code mseed.do, freeze(mseed_ref) replace
 mata: st_numscalar("okseed", st_global("r(seeds)") == char(96) + "sa'")
@@ -869,7 +867,6 @@ assert scalar(okseed) == 1
 
 * Test codefile-35: a tab-indented comment is a comment
 * verifies a commented-out seed indented with a tab does not count, so the unseeded draw stops
-* BUG: strtrim() keeps the leading tab, so the comment line is read as set seed 1 and the run passes
 python: dc_write("tabcomm.do", "<TAB>* set seed 1<NL>generate u = runiform()<NL>")
 capture driftcheck code tabcomm.do
 assert _rc == 9
@@ -878,8 +875,6 @@ assert "`r(seeds)'" == ""
 
 * Test codefile-36: tabs count as white space under the version this battery runs (16.0)
 * verifies a tab-indented set seed is found and a tab before a trailing // starts a comment
-* BUG: the patterns write tabs as \t inside [ ], which Stata's regex reads as a tab only
-* under version 18 or later; under version 16 or 17 a tab is not white space
 python: dc_write("tabseed.do", "forvalues i = 1/2 {<NL><TAB>set seed 1<NL><TAB>generate u<BT>i' = runiform()<NL>}<NL>")
 capture noisily driftcheck code tabseed.do
 assert _rc == 0
@@ -892,7 +887,6 @@ assert r(draws) == 0
 
 * Test codefile-37: a /* */ block comment is a comment
 * verifies a seed inside a block comment (on one line or across lines) does not count, so the unseeded draw stops
-* BUG: block comments are not stripped, so a commented-out set seed counts and the unseeded do-file passes
 mkdo blk1.do "/* set seed 1 */" "generate u = runiform()"
 capture driftcheck code blk1.do
 assert _rc == 9
