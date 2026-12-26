@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.2.2  2026-12-26}{...}
+{* *! version 0.2.3  2026-12-27}{...}
 {vieweralsosee "[D] datasignature" "help datasignature"}{...}
 {vieweralsosee "[R] kappa" "help kappa"}{...}
 {vieweralsosee "[R] symmetry" "help symmetry"}{...}
@@ -56,7 +56,7 @@
 {p2col :{cmd:driftcheck invariance} {varname} ...}one answer per item across rewordings of a prompt{p_end}
 {p2col :{cmd:driftcheck power} ...}how many reference rows a check needs{p_end}
 {p2col :{cmd:driftcheck verifylog using} {it:file}}confirm a driftcheck log has not been edited{p_end}
-{p2col :{cmd:driftcheck describe using} {it:reference}}what a reference holds, and whether it changed{p_end}
+{p2col :{cmd:driftcheck describe using} {it:reference}}the notes and size of a reference, and whether it changed{p_end}
 {p2colreset}{...}
 
 {pstd}{it:setting_options} record how the answers were produced: {cmd:llm()},
@@ -64,7 +64,9 @@
 {it:check_options} are the options of {cmd:labels} (or, with {cmd:values}, of
 {cmd:values}) other than {cmd:list()}, such as {cmd:gold()}, {cmd:holdout()},
 {cmd:canary()}, {cmd:margin()}, {cmd:prob()}, {cmd:tolerance()}, and
-{cmd:digits()}.  The full syntax of each subcommand is under
+{cmd:digits()}.  If the variable has the name of a subcommand, such as
+{cmd:code}, write {cmd:driftcheck scorecard code using} ....  The full syntax of
+each subcommand is under
 {help driftcheck##options:Options}.{p_end}
 
 {pstd}
@@ -115,7 +117,7 @@ LLM still gives the answers a person already verified, so the quality of the
 check depends on the care that went into the reference.
 
 {pstd}
-Most users need two commands.  {cmd:driftcheck freeze} saves the reference.
+Most users need only these commands.  {cmd:driftcheck freeze} saves the reference.
 {cmd:driftcheck} {it:varname} {cmd:using} {it:reference}{cmd:, id()} prints
 the scorecard: one row per check, each marked {cmd:pass}, {cmd:warn},
 {cmd:stop}, {cmd:info}, or {cmd:-} (not run, because it needs an option
@@ -186,7 +188,8 @@ the changed value reaches a table.
 
 {pstd}
 The signature detects accidental edits, such as a reference saved over by
-mistake.  It is a checksum, not a cryptographic seal: someone who edits the
+mistake.  It covers the values, the variable names, and the storage types, not
+labels, notes, or the settings stored at freeze.  It is a checksum, not a cryptographic seal: someone who edits the
 file and runs {cmd:datasignature set} again can make the edit pass.  For a
 record that shows later edits, add {cmd:log()} to each check; see
 {help driftcheck##methods:the hash-chained log}.
@@ -251,7 +254,8 @@ are not in memory count as missing.
 {phang}
 {cmd:minagree(}{it:#}{cmd:)} sets the share of reference rows, between 0 and
 1, that must have the same answer now.  A missing answer counts against
-agreement.  You must give {cmd:minagree()} or freeze the reference with
+agreement, unless the reference answer is missing too, which counts as the same.
+You must give {cmd:minagree()} or freeze the reference with
 {cmd:replicates()}; with both, either rule can stop the run.  {cmd:minagree(1)}
 stops on any change.  An LLM at default settings rarely repeats every
 answer, so that value often stops a run when nothing about the LLM has
@@ -302,7 +306,9 @@ now.
 {cmd:saving(}{it:file}[{cmd:, replace}]{cmd:)} for {cmd:labels} saves one row
 per id with the reference answer ({it:varname}{cmd:_ref}; a {it:varname}
 longer than 28 characters is cut to its first 28 before {cmd:_ref}), the answer now,
-and {cmd:status}.  For the scorecard it saves the table.
+and {cmd:status}.  A leading underscore is added to a new name that
+is already the name of {it:varname} or an id.  For the scorecard it saves the
+table.
 
 {phang}
 {cmd:nostop} reports drift without stopping.  An edited reference still
@@ -390,8 +396,9 @@ Reads a do-file (for example, one an LLM wrote or rewrote) and reports its
 draw random numbers ({cmd:bootstrap}, {cmd:simulate}, {cmd:permute},
 {cmd:sample}, {cmd:runiform()}, {cmd:rnormal()}, {cmd:vce(bootstrap)},
 {cmd:bayes:}, {cmd:mi impute}, and others), {cmd:reps()} counts, and
-{cmd:sort} commands without {cmd:stable}.  It stops when the do-file draws
-random numbers and never sets a seed.  It warns when the first draw comes
+{cmd:sort} commands without {cmd:stable}.  A {cmd:seed()} or
+{cmd:rseed()} option, as in {cmd:bootstrap, seed(1):}, counts as a seed.  It stops
+when the do-file draws random numbers and never sets a seed.  It warns when the first draw comes
 before the first seed, and when a {cmd:version} before 14 means
 {cmd:set seed} selects the older KISS generator.  With {cmd:freeze()} it
 saves these settings and the do-file's hash; with {cmd:compare()} it stops
@@ -414,7 +421,7 @@ line.  A file that starts like a web page or an error message
 "too many requests", and similar) stops the run, as does a file smaller than
 {cmd:minsize()} bytes.  These are the usual signs of a download that failed
 without an error: the script saved the server's error page under the data
-file's name.  With {cmd:check()}, a file that differs from the saved hash
+file's name.  An empty file passes unless you give {cmd:minsize(1)}.  With {cmd:check()}, a file that differs from the saved hash
 stops the run; add {cmd:allowchange} when the source is expected to change
 and you only want the error-page check.
 
@@ -429,7 +436,8 @@ and you only want the error-page check.
 The data hold one row per item and prompt wording ({cmd:variant()}): for
 example, the same question with the answer options reordered, or with an
 irrelevant sentence added.  The share of items with the same answer under
-every wording must reach {cmd:minagree()}.
+every wording must reach {cmd:minagree()}.  A missing answer counts as an answer,
+so an item with no answer under every wording counts as the same.
 
 {dlgtab:power}
 
@@ -483,7 +491,8 @@ agreement with the frozen answers, p0, measures how much the LLM's answers
 vary when nothing has changed.  A later run with k of N rows in agreement is
 compared with a binomial(N, p0) distribution in both directions.  If
 {bind:P(X <= k)} < {cmd:alpha()}, agreement is lower than the LLM's own
-variation makes likely, and the run stops.  If {bind:P(X >= k)} <
+variation makes likely, and the run stops.  If every replicate agreed on every row, p0 is 1 and any
+change stops the run.  If {bind:P(X >= k)} <
 {cmd:alpha()} and p0 < 1, agreement is higher than that variation makes
 likely, and driftcheck warns: identical answers from an LLM that varied at
 freeze often mean the answers came from a cache or a saved file rather than
@@ -494,7 +503,8 @@ which is an approximation; with few replicates, p0 is itself uncertain.
 {bf:Stuart-Maxwell.}  When answers change, {helpb symmetry} tests whether
 the shares of the codes moved (marginal homogeneity).  A small p-value means
 the changes lean one way, for example many codes moving to "other", rather
-than scattering.
+than scattering.  The test uses one degree of freedom fewer than the number of
+codes, also when some codes never change, which makes it conservative.
 
 {pstd}
 {bf:Gold, holdout, and canaries.}  Agreement with the reference measures
@@ -552,7 +562,7 @@ separation; compare the terms reported.
 control totals are wrong, whatever else changed.  Freeze the weighted
 margins with {cmd:driftcheck weights freeze, margins()}.  A fall in the
 effective sample size or a much larger maximum weight means a few cases now
-carry more of each estimate.
+have more influence on each estimate.
 
 {phang}
 {bf:Inverse-probability weights and matching.}  Freeze the effective sample
@@ -602,7 +612,7 @@ the adjusted Rand index rather than by label.
 Vehtari et al. (2021) before you compare posterior summaries.
 
 {phang}
-{bf:Two tolerances.}  Keep a numerical tolerance (does the computation
+{bf:Numerical and substantive tolerance.}  Keep a numerical tolerance (does the computation
 reproduce?) separate from a substantive one (would the change alter a
 conclusion?).  {cmd:tolerance()} is the first; decide the second before you
 look at the drift.
@@ -616,7 +626,7 @@ Barrie, Palaiologou, and Törnberg (2024) score how stable LLM annotations are
 across repeated runs and across rewordings of a prompt, using intercoder
 reliability statistics, in the Python package {cmd:promptstability}.
 driftcheck builds on that core idea, treating replicate runs as a
-reliability baseline, and extends it in five ways:
+reliability baseline, and extends it:
 (1) it tests a later run against the baseline in both directions, so the
 baseline sets the stop rule rather than only describing stability;
 (2) it compares with a frozen, human-checked reference and gold answers,
@@ -641,7 +651,7 @@ baseline against a noise floor from replicate samples.
 {marker examples}{...}
 {title:Examples}
 
-{pstd}The example files ship with the package; {cmd:net get} copies them to the working directory.{p_end}
+{pstd}The package includes the example files; {cmd:net get} copies them to the working directory.{p_end}
 {phang2}{cmd:. net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/")}{p_end}
 
 {pstd}Twenty case notes and the barrier codes an LLM gave them, after a person checked each code{p_end}
@@ -714,10 +724,10 @@ margins stops the run.{p_end}
 {phang2}{cmd:. driftcheck weights freeze w using weights_ref, margins(foreign) replace}{p_end}
 {phang2}{cmd:. driftcheck weights w using weights_ref, margins(foreign)}{p_end}
 
-{pstd}A walk-through of nine applied scenarios (case-note codes, published
+{pstd}A walk-through of applied scenarios (case-note codes, published
 numbers, figures from an agency file, estimates, an edited do-file, a
 downloaded file, survey weights, replicate runs, and the number of test
-items) ships as {cmd:driftcheck_examples.do}.  It writes its files to a
+items) is in {cmd:driftcheck_examples.do}.  It writes its files to a
 folder under {cmd:c(tmpdir)}.{p_end}
 {phang2}{cmd:. net get driftcheck, from("https://raw.githubusercontent.com/ericabooth/driftcheck-stata-public/main/")}{p_end}
 {phang2}{cmd:. do driftcheck_examples.do}{p_end}
@@ -788,7 +798,8 @@ reference without {cmd:allowunsigned}; {cmd:r(459)} {cmd:id()} does not
 identify rows; {cmd:r(111)} a variable is missing from the reference;
 {cmd:r(109)} string in one file, numeric in the other; {cmd:r(2000)} no
 rows match, or nothing to freeze; {cmd:r(601)} file not found; {cmd:r(602)}
-{cmd:freeze} would overwrite without {cmd:replace}; {cmd:r(301)} no
+{cmd:freeze} would overwrite without {cmd:replace}; {cmd:r(603)} the folder
+cannot be written; {cmd:r(301)} no
 estimation results; {cmd:r(198)} an invalid option, or Python not set up.
 
 {pstd}

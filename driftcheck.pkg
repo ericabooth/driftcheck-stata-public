@@ -15,12 +15,12 @@ d do-file, and downloaded files, plus a hash-chained log.  Checks stop
 d the do-file with r(9) when the answers drift.  driftcheck requires
 d Stata 16 or newer with Python set up (for SHA-256 hashes; no Python
 d packages are needed).  net get driftcheck copies the example files and
-d driftcheck_examples.do, a walk-through of nine applied scenarios.
+d driftcheck_examples.do, a walk-through of applied scenarios.
 d
 d Author: Eric A. Booth, Sr Researcher, Texas 2036
 d Support: eric.a.booth@gmail.com
 d
-d Distribution-Date: 20261226
+d Distribution-Date: 20261227
 d
 f driftcheck.ado
 f driftcheck.sthlp

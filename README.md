@@ -66,10 +66,10 @@ ruled out falls from 14 percent with 20 records to 6 percent with 50 and 3
 percent with 100 (`driftcheck power` sizes the reference for you). Right: the
 rule `driftcheck values` uses for numbers, shown for a tolerance of 0.01: a
 fixed allowed difference for values below 1 and a relative one above 1.
-Simulated data. All four charts are from Booth and Teas, *Applied Program
+Simulated data. The charts are from Booth and Teas, *Applied Program
 Evaluation Using Stata* (Chapter 13 and Appendix F).
 
-Most users need two commands:
+Most users need only these commands:
 
 - **`driftcheck freeze using notes_ref`** saves the data in memory as the
   reference file `notes_ref.dta`, with the date, the Stata release, a note, the LLM settings you record, and a
@@ -92,7 +92,7 @@ When a row says `warn` or `stop`, the subcommands show the detail:
 | `invariance` | one answer per item across rewordings of a prompt |
 | `power` | how many reference rows a check needs |
 | `verifylog` | whether a driftcheck log was edited |
-| `describe` | what a reference holds, and whether it changed |
+| `describe` | the notes and size of a reference, and whether it changed |
 
 ## Why you keep the reference in Stata
 
@@ -175,7 +175,7 @@ then lists the three changed codes and counts the one missing answer. Add
 
 ## Examples
 
-`driftcheck_examples.do` walks through nine applied scenarios. Each one is
+`driftcheck_examples.do` walks through applied scenarios. Each one is
 self-contained and opens with a comment on the situation, what goes in the
 reference, and what to look at in the output. After `net get driftcheck`
 (or from a clone of this repository), type `do driftcheck_examples.do`; it
@@ -252,7 +252,7 @@ Barrie, Palaiologou, and Törnberg (2024,
 annotations are across repeated runs and rewordings of a prompt, using
 intercoder reliability statistics, in the Python package `promptstability`.
 driftcheck builds on that core idea, treating replicate runs as a
-reliability baseline, and extends it in five ways:
+reliability baseline, and extends it:
 
 1. It tests a later run against the baseline in both directions and stops
    the do-file, so the baseline sets the stop rule.
@@ -273,7 +273,7 @@ replicate samples.
 
 ## Testing
 
-`test_driftcheck.do` runs 20 tests: every subcommand, the counts, kappa
+`test_driftcheck.do` tests every subcommand, the counts, kappa
 against official `kap`, AC1 and the Wilson interval by hand, the
 replicate-run test in both directions, the silent-drift checks, digit
 checks, estimates after a changed sample and changed standard errors,
@@ -284,21 +284,23 @@ and as the argument
 (`stata-mp -b do "<package folder>/test_driftcheck.do" "<package folder>"`).
 Stata names the log after the last argument; it ends with
 `ALL DRIFTCHECK TESTS PASSED`.
-`tests/battery_<group>.do` adds a fuller battery in ten groups (core, labels,
+`tests/battery_<group>.do` adds a fuller battery in groups (core, labels,
 silent, values, scorecard, estimates, weights, codefile, invpowlog,
 examples) that checks every subcommand and option against hand
 calculations. Run each through a short wrapper do-file that sets
 `global pkgroot "<package folder>"` and then runs the group file; each log
 ends with `BATTERY <group> PASSED`.
 Tested on macOS with StataNow 19.5 and Python 3.9, with `varabbrev` on and
-off; on Stata 16 without Python, `driftcheck` stops with r(198) and says
-Python is needed.
+off. Without Python, `driftcheck` stops with r(198) and says that Python is
+needed.
 
 ## Changelog
 
+- 0.2.3 (2026-12-27): `code` counts `seed()` and `rseed()` options as seeds.
+  `labels` with `saving()` accepts any variable and id names.
 - 0.2.2 (2026-12-26): `driftcheck file` prints the first line of a web page or
   error message exactly as the file has it.
-- 0.2.1 (2026-12-20): `driftcheck_examples.do` (nine applied scenarios) and
+- 0.2.1 (2026-12-20): `driftcheck_examples.do` (applied scenarios) and
   `driftcheck_published.csv` (20 County Health Rankings 2025 state values),
   both copied with `net get`. `values` stops with r(2000) when no rows match,
   as `labels` does.

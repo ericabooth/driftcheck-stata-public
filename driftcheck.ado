@@ -1,4 +1,4 @@
-*! version 0.2.2  2026-12-26  Eric A. Booth, Sr Researcher, Texas 2036
+*! version 0.2.3  2026-12-27  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
 * version 16.0 suffices for the Stata commands used; Python must be set up
 * (see -help python-), because hashes are SHA-256 computed by Python.
@@ -347,13 +347,16 @@ program define _driftcheck_freeze, rclass
     }
     mata: st_local("sfx", pathsuffix(st_local("using")))
     if "`sfx'" == "" local using `"`using'.dta"'
-    if "`replace'" == "" {
-        capture confirm new file `"`using'"'
-        if _rc {
-            display as error `"file `using' already exists;"'
-            display as error "a frozen reference is replaced only with the replace option"
-            exit 602
-        }
+    capture confirm new file `"`using'"'
+    local rc = _rc
+    if `rc' == 602 & "`replace'" == "" {
+        display as error `"file `using' already exists;"'
+        display as error "a frozen reference is replaced only with the replace option"
+        exit 602
+    }
+    if `rc' & `rc' != 602 {
+        display as error `"cannot write `using'; check the folder and the file name"'
+        exit `rc'
     }
     local when = string(clock("`c(current_date)' `c(current_time)'", "DMYhms"), "%tcCCYY-NN-DD_HH:MM")
     local when = subinstr("`when'", "_", " ", 1)
@@ -379,6 +382,10 @@ program define _driftcheck_freeze, rclass
             if `isstr' quietly count if trim(`answer') != ""
             else       quietly count if !missing(`answer')
             local nrow = r(N)
+            if `nrow' == 0 {
+                display as error "`answer' has no answers, so the replicate runs cannot be compared"
+                exit 2000
+            }
             if `isstr' quietly count if trim(`answer') != "" & `r' == `answer'
             else       quietly count if !missing(`answer') & `r' == `answer'
             local a = r(N) / `nrow'
@@ -756,13 +763,25 @@ program define _driftcheck_labels, rclass
 
     if `"`saving'"' != "" {
         keep `id' `ref' `var' `status'
-        * <var>_ref, shortened to fit 32 characters for long names
+        * <var>_ref (shortened to fit 32 characters) and status, each with
+        * leading underscores added if it would clash with an id or the variable
+        local taken `id' `var'
         local refname = substr("`var'", 1, 28) + "_ref"
-        rename `ref' `refname'
-        rename `status' status
-        label variable `refname' "answer in the frozen reference"
+        local newnames
+        foreach nm in `refname' status {
+            local out `nm'
+            while `: list out in taken' {
+                local out = substr("_`out'", 1, 32)
+            }
+            local taken `taken' `out'
+            local newnames `newnames' `out'
+        }
+        tokenize `newnames'
+        rename `ref' `1'
+        rename `status' `2'
+        label variable `1' "answer in the frozen reference"
         label variable `var' "answer now"
-        label variable status "same, changed, missing (now), or new row"
+        label variable `2' "same, changed, missing (now), or new row"
         quietly save `saving'
     }
     restore
@@ -946,7 +965,8 @@ program define _driftcheck_values, rclass
             as result `hn' as text " of " as result `nd'
         if `nd' & `ndr' {
             quietly tabi `hr' `=`ndr'-`hr'' \ `hn' `=`nd'-`hn'', exact
-            local pheap = r(p_exact)
+            * every value, or none, ends in 0 or 5 both times: no difference
+            local pheap = cond(missing(r(p_exact)), 1, r(p_exact))
             if `hn'/`nd' > `hr'/`ndr' & `pheap' < `alpha' {
                 display as text "  warning: more values now end in 0 or 5 (Fisher exact p = " as result %5.3f `pheap' ///
                     as text ");"
@@ -1455,11 +1475,16 @@ program define _driftcheck_code, rclass
         * and //, and trailing //
         mata: _driftcheck_unblock("line")
         replace line = "" if regexm(line, "^[ `T']*(\*|//)")
+        * the line a statement starts on, for statements continued over lines
+        generate long stmt = lineno
+        replace stmt = stmt[_n-1] if _n > 1 & regexm(line[_n-1], "///")
         replace line = regexr(line, "[ `T']//.*$", "")
         * one flag per kind of statement; a line can carry several (a
         * bootstrap prefix with reps() is both a draw and a reps setting)
         local L line
         generate str80 seed = regexs(2) if regexm(`L', "(^|[ `T':])set[ `T']+seed[ `T']+([^ `T']+)")
+        * seed() and rseed() options, as in bootstrap, seed(1): and mi impute
+        replace seed = regexs(3) if seed == "" & regexm(`L', "(^|[ `T',(])(r?seed)\(([^)]+)\)")
         generate str20 rng = regexs(1) if regexm(`L', "set[ `T']+rng[ `T']+([a-z0-9]+)")
         generate str20 ver = regexs(1) if regexm(`L', "^[ `T']*version[ `T']+([0-9.]+)")
         generate str20 reps = regexs(1) if regexm(`L', "reps\(([0-9]+)\)")
@@ -1487,7 +1512,7 @@ program define _driftcheck_code, rclass
         local ln = lineno[`i']
         if seed[`i'] != "" {
             local ++nseed
-            if `firstseed' == . local firstseed `ln'
+            if `firstseed' == . local firstseed = stmt[`i']
         }
         if rng[`i'] != ""  local rngs "`rngs' `=rng[`i']'"
         if ver[`i'] != ""  local vers "`vers' `=ver[`i']'"
