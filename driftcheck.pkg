@@ -1,21 +1,16 @@
 v 3
-d driftcheck: check for LLM drift: compare new LLM answers and results with a saved, human-checked reference dataset, and stop the do-file when they change
+d driftcheck: compare new results with a saved, checked reference dataset
 d
-d You save a small set of LLM answers that a person has checked as a
-d Stata dataset, the reference, and leave it unchanged.  driftcheck
-d compares each new run with it.  driftcheck freeze saves the reference
-d with a checksum, the date, the Stata release, a note, and the LLM settings you
-d record.  driftcheck varname using reference, id() prints a scorecard
-d with one row per check (pass, warn, stop): agreement with intervals,
-d kappa and AC1, a two-sided test against replicate runs of the same
-d LLM, gold answers, a sealed holdout, canary rows, confidence margins,
-d and the LLM settings.  Subcommands give the detail and add checks for
-d numbers, estimation results, weights, random-number settings in a
-d do-file, and downloaded files, plus a hash-chained log.  Checks stop
-d the do-file with r(9) when the answers drift.  driftcheck requires
-d Stata 16 or newer with Python set up (for SHA-256 hashes; no Python
-d packages are needed).  net get driftcheck copies the example files and
-d driftcheck_examples.do, a walk-through of applied scenarios.
+d driftcheck saves a small set of checked answers or numbers as a Stata
+d dataset, the reference, with a checksum, the date, the Stata release,
+d and a note, and compares each later run with it. It was written for
+d labels that a large language model assigns to text, and it also checks
+d numbers, estimation results, weights, random-number settings in a do-
+d file, and downloaded files. driftcheck prints a scorecard with one row
+d per check (pass, warn, stop): agreement with intervals, kappa and AC1, a
+d two-sided test against replicate runs, gold answers, a sealed holdout,
+d and canary rows. Checks stop the do-file with r(9) when the answers
+d change by more than a limit you set.
 d
 d Author: Eric A. Booth, Sr Researcher, Texas 2036
 d Support: eric.a.booth@gmail.com
