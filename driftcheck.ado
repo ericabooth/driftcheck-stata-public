@@ -1,4 +1,4 @@
-*! version 0.2.3  2026-12-27  Eric A. Booth, Sr Researcher, Texas 2036
+*! version 0.2.4  2026-12-27  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
 * version 16.0 suffices for the Stata commands used; Python must be set up
 * (see -help python-), because hashes are SHA-256 computed by Python.
@@ -93,6 +93,33 @@ program define _driftcheck_prompthash, rclass
     return local hash `"`r(hash)'"'
 end
 
+* before any work: log() must name a new file or a driftcheck log, and a file
+* the command writes cannot be the file it reads
+program define _driftcheck_outputs
+    args log out input
+    if `"`log'"' != "" {
+        capture confirm file `"`log'"'
+        if !_rc {
+            tempname fh
+            file open `fh' using `"`log'"', read binary
+            file read `fh' %17s start
+            file close `fh'
+            if `"`macval(start)'"' != "# driftcheck log," {
+                display as error `"log(): `log' exists and is not a driftcheck log; choose another name"'
+                exit 602
+            }
+        }
+    }
+    if `"`out'"' == "" exit
+    gettoken out opts : out, parse(",")
+    local out `out'
+    mata: st_local("same", strofreal(_driftcheck_samefile(st_local("out"), st_local("input"))))
+    if `same' {
+        display as error `"`out' is the file that driftcheck reads; choose another name for the results"'
+        exit 602
+    }
+end
+
 * append one line to a hash-chained log; each line stores the hash of the
 * line before it, so editing or deleting an earlier line breaks the chain
 program define _driftcheck_ledger
@@ -115,7 +142,8 @@ program define _driftcheck_ledger
         }
         file close `fh'
         if `seq' > 0 {
-            mata: st_local("prev", tokens(st_local("last"), char(9))[cols(tokens(st_local("last"), char(9)))])
+            mata: _driftcheck_splitlast(st_local("last"))
+            local prev `"`hashfield'"'
         }
     }
     local ++seq
@@ -487,6 +515,7 @@ program define _driftcheck_labels, rclass
         exit 198
     }
     local var `varlist'
+    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"'
     capture isid `id'
     if _rc {
         display as error "id() does not identify the rows in memory uniquely"
@@ -865,6 +894,7 @@ program define _driftcheck_values, rclass
         exit 198
     }
     local var `varlist'
+    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"'
     capture isid `id'
     if _rc {
         display as error "id() does not identify the rows in memory uniquely"
@@ -1107,6 +1137,7 @@ program define _driftcheck_estimates, rclass
         display as error "no estimation results in memory"
         exit 301
     }
+    _driftcheck_outputs `"`log'"'
     local cmd `"`e(cmd)'"'
     local N_now = e(N)
     local ll_now = cond(missing(e(ll)), ., e(ll))
@@ -1303,6 +1334,7 @@ program define _driftcheck_weights, rclass
     syntax varname(numeric) [if] [in] using/ [, MARGins(varlist numeric) TOLerance(real 1e-6) ///
         ESSdrop(real 0.10) MAXratio(real 2) NOTE(string) REPLACE noSTOP ALLOWUNSigned LOG(string)]
     marksample touse
+    _driftcheck_outputs `"`log'"'
     local w `varlist'
     local margins : list uniq margins
     quietly count if `touse' & `w' < 0
@@ -1418,7 +1450,7 @@ program define _driftcheck_weights, rclass
         display as text "  warning: the effective sample size fell from " as result ///
             strofreal(100*`ess_ref'/`n_ref', "%5.1f") as text "% to " as result strofreal(100*`ess'/`n', "%5.1f") ///
             as text "% of n;"
-        display as text "  a few weights now carry more of each estimate"
+        display as text "  a few weights now account for more of each estimate"
         local ++nwarn
     }
     if `maxw' > `maxratio' * `max_ref' {
@@ -1456,6 +1488,7 @@ program define _driftcheck_code, rclass
         display as error `"do-file not found: `dofile'"'
         exit 601
     }
+    _driftcheck_outputs `"`log'"' `"`freeze'"' `"`dofile'"'
     _driftcheck_hash file `"`dofile'"'
     local hash `"`r(hash)'"'
     preserve
@@ -1642,6 +1675,7 @@ program define _driftcheck_file, rclass
         display as error `"file not found: `fname'"'
         exit 601
     }
+    _driftcheck_outputs `"`log'"' `"`freeze'"' `"`fname'"'
     quietly checksum `"`fname'"'
     local size = r(filelen)
     local crc = r(checksum)
@@ -1743,6 +1777,7 @@ program define _driftcheck_invariance, rclass
         exit 198
     }
     local var `varlist'
+    _driftcheck_outputs `"`log'"'
     capture isid `id' `variant'
     if _rc {
         display as error "id() and variant() do not identify the rows uniquely"
@@ -1899,6 +1934,7 @@ program define _driftcheck_scorecard, rclass
         MARGin(name) PROB(name) LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) ///
         PROMPT(string) ALLOWUNSigned SAVing(string asis) noSTOP LOG(string)]
     local var `varlist'
+    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"'
     local isstr = substr("`: type `var''", 1, 3) == "str"
     local mode = cond("`values'" != "" & !`isstr', "values", "labels")
 
@@ -2234,19 +2270,46 @@ void _driftcheck_seedlist(string scalar var, string scalar mac)
 
 void _driftcheck_splitlast(string scalar line)
 {
-    string rowvector t
+    string scalar b
     real scalar p
-    t = tokens(line, char(9))
-    t = select(t, t :!= char(9))
     p = strrpos(line, char(9))
-    if (cols(t) < 2) {
+    if (p == 0) {
         st_local("hashfield", "")
         st_local("prevfield", "")
         st_local("body", line)
         return
     }
-    st_local("hashfield", t[cols(t)])
-    st_local("prevfield", t[cols(t) - 1])
-    st_local("body", substr(line, 1, p - 1))
+    b = substr(line, 1, p - 1)
+    st_local("hashfield", substr(line, p + 1, .))
+    st_local("prevfield", substr(b, strrpos(b, char(9)) + 1, .))
+    st_local("body", b)
+}
+
+// do two names point to the same file?  (the case of letters is ignored)
+real scalar _driftcheck_samefile(string scalar a, string scalar b)
+{
+    return(_driftcheck_fullname(a) == _driftcheck_fullname(b))
+}
+
+// a full file name in lower case, with / and .dta added, and . and .. worked out
+string scalar _driftcheck_fullname(string scalar f)
+{
+    string rowvector T, K
+    string scalar s
+    real scalar i
+    if (substr(f, 1, 2) == "~/") {
+        stata("local _dc_home : env HOME", 1)
+        s = st_local("_dc_home") + substr(f, 2, .)
+    }
+    else s = pathisabs(f) ? f : pathjoin(pwd(), f)
+    if (pathsuffix(s) == "") s = s + ".dta"
+    T = tokens(subinstr(s, char(92), "/"), "/")
+    K = J(1, 0, "")
+    for (i = 1; i <= cols(T); i++) {
+        if (T[i] == "/" | T[i] == ".") continue
+        if (T[i] == "..") K = cols(K) > 1 ? K[1..cols(K) - 1] : J(1, 0, "")
+        else K = K, T[i]
+    }
+    return(ustrlower(invtokens(K, "/")))
 }
 end

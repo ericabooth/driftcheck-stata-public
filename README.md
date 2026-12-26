@@ -296,6 +296,8 @@ needed.
 
 ## Changelog
 
+- 0.2.4 (2026-12-27): `log()` takes a new file or an existing driftcheck log, and `saving()` and
+  `freeze()` take a name other than the file being checked.
 - 0.2.3 (2026-12-27): `code` counts `seed()` and `rseed()` options as seeds.
   `labels` with `saving()` accepts any variable and id names.
 - 0.2.2 (2026-12-26): `driftcheck file` prints the first line of a web page or

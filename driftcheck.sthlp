@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.2.3  2026-12-27}{...}
+{* *! version 0.2.4  2026-12-27}{...}
 {vieweralsosee "[D] datasignature" "help datasignature"}{...}
 {vieweralsosee "[R] kappa" "help kappa"}{...}
 {vieweralsosee "[R] symmetry" "help symmetry"}{...}
@@ -308,7 +308,7 @@ per id with the reference answer ({it:varname}{cmd:_ref}; a {it:varname}
 longer than 28 characters is cut to its first 28 before {cmd:_ref}), the answer now,
 and {cmd:status}.  A leading underscore is added to a new name that
 is already the name of {it:varname} or an id.  For the scorecard it saves the
-table.
+table.  {it:file} cannot be the reference itself.
 
 {phang}
 {cmd:nostop} reports drift without stopping.  An edited reference still
@@ -321,7 +321,8 @@ the run, because edits to it cannot be detected.
 
 {phang}
 {cmd:log(}{it:file}{cmd:)} appends a line to a hash-chained log; see
-{help driftcheck##methods:Methods}.
+{help driftcheck##methods:Methods}.  {it:file} is a new file or a log that
+driftcheck started; driftcheck does not write to any other existing file.
 
 {phang}
 {cmd:values} (scorecard only) treats {it:varname} as numbers and runs the
