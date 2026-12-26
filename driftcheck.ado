@@ -596,6 +596,21 @@ program define _driftcheck_labels, rclass
         display as error "`var' is a string in one file and numeric in the other"
         exit 109
     }
+    * a code such as .1 stored as float in one file and as double in the other is
+    * the same code; codes of the same type are compared exactly
+    local eqref "`var' == `ref'"
+    local eqgold "`var' == `rgold'"
+    local eqgold0 "`ref' == `rgold'"
+    if !`isstr' {
+        local fv = "`: type `var''" == "float"
+        local fr = "`: type `ref''" == "float"
+        if `fv' != `fr' local eqref "(`eqref' | (`var' != int(`var') & float(`var') == float(`ref')))"
+        if "`gold'" != "" {
+            local fg = "`: type `rgold''" == "float"
+            if `fv' != `fg' local eqgold "(`eqgold' | (`var' != int(`var') & float(`var') == float(`rgold')))"
+            if `fr' != `fg' local eqgold0 "(`eqgold0' | (`ref' != int(`ref') & float(`ref') == float(`rgold')))"
+        }
+    }
     tempvar mnew mref status
     if `isstr' {
         quietly generate byte `mnew' = trim(`var') == "" | _merge == 2
@@ -608,7 +623,7 @@ program define _driftcheck_labels, rclass
     quietly generate str9 `status' = ""
     quietly replace `status' = "new row" if _merge == 1
     quietly replace `status' = "missing" if _merge != 1 & `mnew'
-    quietly replace `status' = "same"    if _merge == 3 & !`mnew' & `var' == `ref'
+    quietly replace `status' = "same"    if _merge == 3 & !`mnew' & `eqref'
     quietly replace `status' = "changed" if _merge == 3 & !`mnew' & `status' == ""
     quietly replace `status' = "same"    if _merge == 3 & `mnew' & `mref'
 
@@ -647,6 +662,10 @@ program define _driftcheck_labels, rclass
     else {
         quietly generate double `cref' = `ref' if `both'
         quietly generate double `cnew' = `var' if `both'
+        if `fv' != `fr' {
+            quietly replace `cref' = float(`cref') if `cref' != int(`cref')
+            quietly replace `cnew' = float(`cnew') if `cnew' != int(`cnew')
+        }
     }
     local kappa = .
     local ac1 = .
@@ -665,9 +684,10 @@ program define _driftcheck_labels, rclass
             local pa = r(N) / `nboth'
             local pe 0
             foreach c of local cats {
-                quietly count if `both' & `cref' == `c'
+                * the text of a decimal code may differ from the stored value in its last digit
+                quietly count if `both' & (`cref' == `c' | (`cref' != int(`cref') & reldif(`cref', `c') < 1e-14))
                 local p1 = r(N) / `nboth'
-                quietly count if `both' & `cnew' == `c'
+                quietly count if `both' & (`cnew' == `c' | (`cnew' != int(`cnew') & reldif(`cnew', `c') < 1e-14))
                 local p2 = r(N) / `nboth'
                 local pi = (`p1' + `p2') / 2
                 local pe = `pe' + `pi' * (1 - `pi')
@@ -737,9 +757,9 @@ program define _driftcheck_labels, rclass
         quietly count if `g' & _merge == 3
         local ng = r(N)
         if `ng' {
-            quietly count if `g' & _merge == 3 & `var' == `rgold' & !`mnew'
+            quietly count if `g' & _merge == 3 & `eqgold' & !`mnew'
             local gold_now = r(N) / `ng'
-            quietly count if `g' & _merge == 3 & `ref' == `rgold' & !`mref'
+            quietly count if `g' & _merge == 3 & `eqgold0' & !`mref'
             local gold_ref = r(N) / `ng'
             display as text _n "Checked answers (gold), `ng' rows:"
             display as text "  reference matches gold: " as result %5.3f `gold_ref'
@@ -748,8 +768,8 @@ program define _driftcheck_labels, rclass
             return scalar gold_ref = `gold_ref'
             if "`prob'" != "" {
                 tempvar bn br
-                quietly generate double `bn' = (`prob' - (`var' == `rgold'))^2 if `g' & _merge == 3 & !missing(`prob')
-                quietly generate double `br' = (`rprob' - (`ref' == `rgold'))^2 if `g' & _merge == 3 & !missing(`rprob')
+                quietly generate double `bn' = (`prob' - (`eqgold'))^2 if `g' & _merge == 3 & !missing(`prob')
+                quietly generate double `br' = (`rprob' - (`eqgold0'))^2 if `g' & _merge == 3 & !missing(`rprob')
                 quietly summarize `bn', meanonly
                 local brier_now = r(mean)
                 quietly summarize `br', meanonly
@@ -964,13 +984,20 @@ program define _driftcheck_values, rclass
     }
     tempvar diff status
     quietly generate double `diff' = `var' - `ref' if _merge == 3
+    * .346 - .345 is .0010000000000000009 in double precision; a difference equal
+    * to the tolerance is within it, so allow for the rounding of stored decimals
+    tempvar limit slack
+    local eps = cond("`: type `var''" == "float" | "`: type `ref''" == "float", 2^-23, 2^-51)
+    quietly generate double `limit' = `tolerance' * max(1, abs(`ref')) if _merge == 3
+    quietly generate double `slack' = `eps' * max(abs(`var'), abs(`ref')) if _merge == 3
+    quietly replace `limit' = `limit' + `slack' if `slack' < .01 * `limit'
     quietly generate str9 `status' = ""
     quietly replace `status' = "new row" if _merge == 1
     quietly replace `status' = "missing" if _merge == 2
     quietly replace `status' = "same" if _merge == 3 & missing(`var') & missing(`ref')
     quietly replace `status' = "missing" if _merge == 3 & missing(`var') & !missing(`ref')
     quietly replace `status' = "within" if _merge == 3 & !missing(`var', `ref') & ///
-        abs(`diff') <= `tolerance' * max(1, abs(`ref'))
+        abs(`diff') <= `limit'
     quietly replace `status' = "outside" if _merge == 3 & `status' == ""
     quietly count if _merge != 1
     local N = r(N)
