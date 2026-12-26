@@ -1,4 +1,4 @@
-*! version 0.2.4  2026-12-27  Eric A. Booth, Sr Researcher, Texas 2036
+*! version 0.2.5  2026-12-27  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
 * version 16.0 suffices for the Stata commands used; Python must be set up
 * (see -help python-), because hashes are SHA-256 computed by Python.
@@ -73,7 +73,7 @@ program define _driftcheck_hash, rclass
         python: from sfi import Macro; import hashlib; Macro.setLocal("h", hashlib.sha256(Macro.getLocal("what").encode("utf-8")).hexdigest())
     }
     else {
-        python: from sfi import Macro; import hashlib; f = open(Macro.getLocal("what"), "rb"); Macro.setLocal("h", hashlib.sha256(f.read()).hexdigest()); f.close()
+        python: from sfi import Macro; import hashlib, os; f = open(os.path.expanduser(Macro.getLocal("what")), "rb"); Macro.setLocal("h", hashlib.sha256(f.read()).hexdigest()); f.close()
     }
     return local hash "`h'"
     return local method "sha256"
@@ -94,9 +94,9 @@ program define _driftcheck_prompthash, rclass
 end
 
 * before any work: log() must name a new file or a driftcheck log, and a file
-* the command writes cannot be the file it reads
+* the command writes cannot be a file it reads or the other file it writes
 program define _driftcheck_outputs
-    args log out input
+    args log out input prompt
     if `"`log'"' != "" {
         capture confirm file `"`log'"'
         if !_rc {
@@ -116,6 +116,41 @@ program define _driftcheck_outputs
     mata: st_local("same", strofreal(_driftcheck_samefile(st_local("out"), st_local("input"))))
     if `same' {
         display as error `"`out' is the file that driftcheck reads; choose another name for the results"'
+        exit 602
+    }
+    if `"`prompt'"' != "" {
+        capture confirm file `"`prompt'"'
+        if !_rc {
+            mata: st_local("same", strofreal(_driftcheck_samefile(st_local("out"), st_local("prompt"))))
+            if `same' {
+                display as error `"`out' is the prompt() file; choose another name for the results"'
+                exit 602
+            }
+        }
+    }
+    if `"`log'"' != "" {
+        mata: st_local("same", strofreal(pathsuffix(st_local("log")) != "" & _driftcheck_samefile(st_local("out"), st_local("log"))))
+        if `same' {
+            display as error `"log() and the results name the same file, `out'; choose another name"'
+            exit 602
+        }
+    }
+end
+
+* freeze() and compare() or check() cannot name one existing reference: it
+* would be replaced before the comparison
+program define _driftcheck_tworefs
+    args new old opt
+    if `"`new'"' == "" | `"`old'"' == "" exit
+    local f `"`old'"'
+    mata: st_local("sfx", pathsuffix(st_local("f")))
+    if "`sfx'" == "" local f `"`f'.dta"'
+    capture confirm file `"`f'"'
+    if _rc exit
+    mata: st_local("same", strofreal(_driftcheck_samefile(st_local("new"), st_local("old"))))
+    if `same' {
+        display as error `"freeze() and `opt'() name the same reference, `old';"'
+        display as error "compare first, and freeze in a second call"
         exit 602
     }
 end
@@ -274,9 +309,9 @@ program define _driftcheck_idtext, rclass
             if "`lab'" != "" local t : label `lab' `=`v'[`i']'
             else local t = strofreal(`v'[`i'], "%18.0g")
         }
-        local idtxt `"`idtxt' `t'"'
+        local idtxt `"`macval(idtxt)' `macval(t)'"'
     }
-    return local text = strtrim(`"`idtxt'"')
+    return local text = strtrim(`"`macval(idtxt)'"')
 end
 
 * the reference, merged with the data in memory on id(); variables named in
@@ -317,12 +352,15 @@ program define _driftcheck_merge, rclass
         display as error "id() does not identify the rows of the reference uniquely"
         exit 459
     }
-    keep `id' `var' `extra'
-    rename `var' `ref'
+    * copies, not renamed variables, so an option may name the answer or an id
     local j 0
+    local copies
     foreach v of local extra {
-        rename `v' _dcr`++j'
+        quietly clonevar _dcr`++j' = `v'
+        local copies `copies' _dcr`j'
     }
+    keep `id' `var' `copies'
+    rename `var' `ref'
     tempfile reff
     quietly save `"`reff'"'
     quietly use `"`cur'"', clear
@@ -515,7 +553,7 @@ program define _driftcheck_labels, rclass
         exit 198
     }
     local var `varlist'
-    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"'
+    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"' `"`prompt'"'
     capture isid `id'
     if _rc {
         display as error "id() does not identify the rows in memory uniquely"
@@ -662,10 +700,14 @@ program define _driftcheck_labels, rclass
         tempvar pair
         if `isstr' quietly generate `pair' = `ref' + " -> " + `var' if `status' == "changed"
         else       quietly generate `pair' = string(`ref') + " -> " + string(`var') if `status' == "changed"
-        quietly levelsof `pair' if `status' == "changed", local(pairs)
-        foreach p of local pairs {
-            quietly count if `pair' == `"`p'"'
-            display as text "  " as result %5.0f r(N) as text `"  `p'"'
+        * text goes from the data to display, never through a macro, so a
+        * dollar sign or a backtick in an answer is shown as it is
+        tempvar pairn
+        quietly bysort `pair' (`id'): generate long `pairn' = _N if _n == 1 & `status' == "changed"
+        forvalues i = 1/`=_N' {
+            if `pairn'[`i'] < . {
+                display as text "  " as result %5.0f `pairn'[`i'] as text "  " `pair'[`i']
+            }
         }
         if `list' > 0 {
             display as text _n "First changed rows:"
@@ -674,7 +716,7 @@ program define _driftcheck_labels, rclass
             forvalues i = 1/`=_N' {
                 if `shown' < `list' & `status'[`i'] == "changed" {
                     _driftcheck_idtext `i' "`id'"
-                    display as text `"  `id' `r(text)':  "' as result `"`=`pair'[`i']'"'
+                    display as text "  `id' " r(text) ":  " as result `pair'[`i']
                     local ++shown
                 }
             }
@@ -894,7 +936,7 @@ program define _driftcheck_values, rclass
         exit 198
     }
     local var `varlist'
-    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"'
+    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"' `"`prompt'"'
     capture isid `id'
     if _rc {
         display as error "id() does not identify the rows in memory uniquely"
@@ -968,7 +1010,7 @@ program define _driftcheck_values, rclass
         forvalues i = 1/`=_N' {
             if `shown' < `list' & inlist(`status'[`i'], "outside", "missing") {
                 _driftcheck_idtext `i' "`id'"
-                display as text "  " %-22s abbrev(`"`r(text)'"', 22) as result ///
+                display as text "  " %-22s abbrev(r(text), 22) as result ///
                     " " %12.0g `ref'[`i'] " " %12.0g `var'[`i'] " " %12.0g `diff'[`i']
                 local ++shown
             }
@@ -1489,6 +1531,7 @@ program define _driftcheck_code, rclass
         exit 601
     }
     _driftcheck_outputs `"`log'"' `"`freeze'"' `"`dofile'"'
+    _driftcheck_tworefs `"`freeze'"' `"`compare'"' compare
     _driftcheck_hash file `"`dofile'"'
     local hash `"`r(hash)'"'
     preserve
@@ -1676,6 +1719,7 @@ program define _driftcheck_file, rclass
         exit 601
     }
     _driftcheck_outputs `"`log'"' `"`freeze'"' `"`fname'"'
+    _driftcheck_tworefs `"`freeze'"' `"`check'"' check
     quietly checksum `"`fname'"'
     local size = r(filelen)
     local crc = r(checksum)
@@ -1683,24 +1727,14 @@ program define _driftcheck_file, rclass
     local hash `"`r(hash)'"'
     local method `"`r(method)'"'
     * read the first line and look for the signs of an error page
-    tempname fh
-    file open `fh' using `"`fname'"', read text
-    file read `fh' first
-    file close `fh'
-    local head = lower(substr(`"`macval(first)'"', 1, 300))
-    local bad 0
-    foreach s in "<!doctype" "<html" "access denied" "error 404" "404 not found" "403 forbidden" ///
-        "too many requests" "rate limit" "<?xml" {
-        if strpos(`"`macval(head)'"', "`s'") local bad 1
-    }
+    mata: _driftcheck_firstline(st_local("fname"), 0)
     mata: st_local("fbase", pathbasename(st_local("fname")))
     display as text `"File: {res}`fbase'{txt}, "' as result `size' as text " bytes, " ///
         as result "`method'" as text " " as result substr("`hash'", 1, 16) as text "..."
     local fail 0
     if `bad' {
         display as text "  warning: the file starts like a web page or an error message, not data:"
-        local firstpart = substr(`"`macval(first)'"', 1, 70)
-        display as text `"  `macval(firstpart)'"'
+        mata: _driftcheck_firstline(st_local("fname"), 1)
         local fail 1
     }
     if `size' < `minsize' {
@@ -1808,7 +1842,7 @@ program define _driftcheck_invariance, rclass
         forvalues i = 1/`=_N' {
             if `shown' < `list' & `nd'[`i'] > 1 {
                 _driftcheck_idtext `i' "`id'"
-                display as text `"    `id' `r(text)': "' as result `nd'[`i'] as text " different answers"
+                display as text "    `id' " r(text) ": " as result `nd'[`i'] as text " different answers"
                 local ++shown
             }
         }
@@ -1934,7 +1968,7 @@ program define _driftcheck_scorecard, rclass
         MARGin(name) PROB(name) LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) ///
         PROMPT(string) ALLOWUNSigned SAVing(string asis) noSTOP LOG(string)]
     local var `varlist'
-    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"'
+    _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"' `"`prompt'"'
     local isstr = substr("`: type `var''", 1, 3) == "str"
     local mode = cond("`values'" != "" & !`isstr', "values", "labels")
 
@@ -2285,17 +2319,43 @@ void _driftcheck_splitlast(string scalar line)
     st_local("body", b)
 }
 
+// the start of a file's first line: sets local bad when it has the signs of an
+// error page, or prints it; read as bytes, so any file and any length works
+void _driftcheck_firstline(string scalar fn, real scalar show)
+{
+    real scalar fh, i, bad
+    string matrix x
+    string scalar s, h
+    string rowvector signs
+    fh = fopen(fn, "r")
+    x = fread(fh, 4096)
+    fclose(fh)
+    s = (x == J(0, 0, "") ? "" : x)
+    if (strpos(s, char(10))) s = substr(s, 1, strpos(s, char(10)) - 1)
+    if (show) {
+        display("  " + subinstr(substr(s, 1, 70), char(13), ""), 1)
+        return
+    }
+    signs = ("<!doctype", "<html", "access denied", "error 404", "404 not found",
+        "403 forbidden", "too many requests", "rate limit", "<?xml")
+    h = strlower(substr(s, 1, 300))
+    bad = 0
+    for (i = 1; i <= cols(signs); i++) if (strpos(h, signs[i])) bad = 1
+    st_local("bad", strofreal(bad))
+}
+
 // do two names point to the same file?  (the case of letters is ignored)
 real scalar _driftcheck_samefile(string scalar a, string scalar b)
 {
     return(_driftcheck_fullname(a) == _driftcheck_fullname(b))
 }
 
-// a full file name in lower case, with / and .dta added, and . and .. worked out
+// a full file name in lower case, with / and .dta added; the folder is the one
+// the system opens, so a link to a folder and the folder give one name
 string scalar _driftcheck_fullname(string scalar f)
 {
     string rowvector T, K
-    string scalar s
+    string scalar s, dir, base, here
     real scalar i
     if (substr(f, 1, 2) == "~/") {
         stata("local _dc_home : env HOME", 1)
@@ -2303,6 +2363,13 @@ string scalar _driftcheck_fullname(string scalar f)
     }
     else s = pathisabs(f) ? f : pathjoin(pwd(), f)
     if (pathsuffix(s) == "") s = s + ".dta"
+    dir = base = ""
+    pathsplit(s, dir, base)
+    here = pwd()
+    if (_chdir(dir) == 0) {
+        s = pathjoin(pwd(), base)
+        (void) _chdir(here)
+    }
     T = tokens(subinstr(s, char(92), "/"), "/")
     K = J(1, 0, "")
     for (i = 1; i <= cols(T); i++) {

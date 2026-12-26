@@ -296,6 +296,11 @@ needed.
 
 ## Changelog
 
+- 0.2.5 (2026-12-27): `code` and `file` accept a leading `~`. `file` reads
+  files whose first line has any length. `gold()`, `prob()`, and the other
+  options that name a variable may name the answer itself. `code` and `file`
+  refuse one existing reference in both `freeze()` and `compare()` or
+  `check()`.
 - 0.2.4 (2026-12-27): `log()` takes a new file or an existing driftcheck log, and `saving()` and
   `freeze()` take a name other than the file being checked.
 - 0.2.3 (2026-12-27): `code` counts `seed()` and `rseed()` options as seeds.

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.2.4  2026-12-27}{...}
+{* *! version 0.2.5  2026-12-27}{...}
 {vieweralsosee "[D] datasignature" "help datasignature"}{...}
 {vieweralsosee "[R] kappa" "help kappa"}{...}
 {vieweralsosee "[R] symmetry" "help symmetry"}{...}
@@ -308,7 +308,8 @@ per id with the reference answer ({it:varname}{cmd:_ref}; a {it:varname}
 longer than 28 characters is cut to its first 28 before {cmd:_ref}), the answer now,
 and {cmd:status}.  A leading underscore is added to a new name that
 is already the name of {it:varname} or an id.  For the scorecard it saves the
-table.  {it:file} cannot be the reference itself.
+table.  {it:file} cannot be the reference itself, the {cmd:prompt()} file, or
+the {cmd:log()} file ({cmd:r(602)}).
 
 {phang}
 {cmd:nostop} reports drift without stopping.  An edited reference still
@@ -406,6 +407,8 @@ saves these settings and the do-file's hash; with {cmd:compare()} it stops
 when the seed or generator changed and warns when {cmd:version} or
 {cmd:reps()} changed.  The check reads text and does not run the do-file;
 seeds set inside a called do-file or ado are not followed.
+{cmd:freeze()} and {cmd:compare()} cannot name the same existing reference; to
+replace a reference, compare first and freeze in a second call.
 
 {dlgtab:file}
 
@@ -424,7 +427,8 @@ line.  A file that starts like a web page or an error message
 without an error: the script saved the server's error page under the data
 file's name.  An empty file passes unless you give {cmd:minsize(1)}.  With {cmd:check()}, a file that differs from the saved hash
 stops the run; add {cmd:allowchange} when the source is expected to change
-and you only want the error-page check.
+and you only want the error-page check.  {cmd:freeze()} and {cmd:check()} cannot
+name the same existing reference.
 
 {dlgtab:invariance}
 
@@ -799,7 +803,8 @@ reference without {cmd:allowunsigned}; {cmd:r(459)} {cmd:id()} does not
 identify rows; {cmd:r(111)} a variable is missing from the reference;
 {cmd:r(109)} string in one file, numeric in the other; {cmd:r(2000)} no
 rows match, or nothing to freeze; {cmd:r(601)} file not found; {cmd:r(602)}
-{cmd:freeze} would overwrite without {cmd:replace}; {cmd:r(603)} the folder
+{cmd:freeze} would overwrite without {cmd:replace}, or two options name one
+file; {cmd:r(603)} the folder
 cannot be written; {cmd:r(301)} no
 estimation results; {cmd:r(198)} an invalid option, or Python not set up.
 
