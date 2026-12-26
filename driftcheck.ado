@@ -2366,7 +2366,8 @@ string scalar _driftcheck_fullname(string scalar f)
     dir = base = ""
     pathsplit(s, dir, base)
     here = pwd()
-    if (_chdir(dir) == 0) {
+    // the last / matters: without it, _chdir() leaves out a .. at the end
+    if (_chdir(dir + "/") == 0) {
         s = pathjoin(pwd(), base)
         (void) _chdir(here)
     }
