@@ -104,13 +104,13 @@ return a different label next month, and code the assistant rewrites can
 return a different number. The project's own record does not show these
 changes unless something checks for them.
 
-Stata stays the same while the assistant changes. A do-file run under a
+A do-file run under a
 `version` statement gives the same result on the same data years later, a
 `.dta` file does not change unless someone saves over it, and
 `datasignature` shows when someone did. `driftcheck` saves the answer key as
 a signed `.dta` file and adds the comparison to your do-file, so the do-file
-stops on the day a label or number drifts, before the changed value reaches
-a table.
+stops when labels or numbers have changed by more than the limit you set,
+before the changed values reach a table.
 
 The signature detects accidental edits, such as a reference saved over by
 mistake. It is a checksum, not a cryptographic seal; for a record that shows
