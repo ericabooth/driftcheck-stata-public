@@ -1,4 +1,4 @@
-*! version 0.2.1  2026-12-20  Eric A. Booth, Sr Researcher, Texas 2036
+*! version 0.2.2  2026-12-26  Eric A. Booth, Sr Researcher, Texas 2036
 *! driftcheck: freeze answers and results once, then stop any run that drifts from them
 * version 16.0 suffices for the Stata commands used; Python must be set up
 * (see -help python-), because hashes are SHA-256 computed by Python.
@@ -1640,7 +1640,8 @@ program define _driftcheck_file, rclass
     local fail 0
     if `bad' {
         display as text "  warning: the file starts like a web page or an error message, not data:"
-        display as text `"  `=substr(`"`macval(first)'"', 1, 70)'"'
+        local firstpart = substr(`"`macval(first)'"', 1, 70)
+        display as text `"  `macval(firstpart)'"'
         local fail 1
     }
     if `size' < `minsize' {

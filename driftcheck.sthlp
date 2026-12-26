@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.2.1  2026-12-20}{...}
+{* *! version 0.2.2  2026-12-26}{...}
 {vieweralsosee "[D] datasignature" "help datasignature"}{...}
 {vieweralsosee "[R] kappa" "help kappa"}{...}
 {vieweralsosee "[R] symmetry" "help symmetry"}{...}
@@ -252,10 +252,10 @@ are not in memory count as missing.
 {cmd:minagree(}{it:#}{cmd:)} sets the share of reference rows, between 0 and
 1, that must have the same answer now.  A missing answer counts against
 agreement.  You must give {cmd:minagree()} or freeze the reference with
-{cmd:replicates()}; with both, either rule can stop the run.  Version 0.1
-used {cmd:minagree(1)} by default, which stops on any change; LLMs at
-default settings rarely repeat every answer, so that default raised false
-alarms.
+{cmd:replicates()}; with both, either rule can stop the run.  {cmd:minagree(1)}
+stops on any change.  An LLM at default settings rarely repeats every
+answer, so that value often stops a run when nothing about the LLM has
+changed.
 
 {phang}
 {cmd:alpha(}{it:#}{cmd:)} sets the significance level for the replicate-run

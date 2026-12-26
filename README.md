@@ -296,6 +296,8 @@ Python is needed.
 
 ## Changelog
 
+- 0.2.2 (2026-12-26): `driftcheck file` prints the first line of a web page or
+  error message exactly as the file has it.
 - 0.2.1 (2026-12-20): `driftcheck_examples.do` (nine applied scenarios) and
   `driftcheck_published.csv` (20 County Health Rankings 2025 state values),
   both copied with `net get`. `values` stops with r(2000) when no rows match,
