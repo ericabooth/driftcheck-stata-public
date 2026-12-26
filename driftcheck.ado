@@ -93,6 +93,14 @@ program define _driftcheck_prompthash, rclass
     return local hash `"`r(hash)'"'
 end
 
+* stop when Stata reads a part of a file name as a macro: opt is the option
+program define _driftcheck_badname
+    args opt
+    if "`opt'" == "" exit
+    display as error "`opt': Stata reads a part of the name as a macro ($ or a left quote); use another name"
+    exit 198
+end
+
 * before any work: log() must name a new file or a driftcheck log, and a file
 * the command writes cannot be a file it reads or the other file it writes
 program define _driftcheck_outputs
@@ -402,6 +410,8 @@ program define _driftcheck_freeze, rclass
     syntax using/ [, NOTE(string) REPLACE LLM(string) FINGERprint(string) ///
         TEMPerature(string) SEED(string) PROMPT(string) ///
         ANSwer(varname) REPlicates(varlist)]
+    mata: _driftcheck_names("using")
+    _driftcheck_badname `badname'
     if c(N) == 0 {
         display as error "no observations in memory to freeze"
         exit 2000
@@ -424,6 +434,7 @@ program define _driftcheck_freeze, rclass
         display as error `"cannot write `using'; check the folder and the file name"'
         exit `rc'
     }
+    if `"`prompt'"' != "" & `rc' == 602 _driftcheck_outputs "" `"`"`using'"'"' "" `"`prompt'"'
     local when = string(clock("`c(current_date)' `c(current_time)'", "DMYhms"), "%tcCCYY-NN-DD_HH:MM")
     local when = subinstr("`when'", "_", " ", 1)
     local ver "Stata `c(stata_version)'"
@@ -535,6 +546,8 @@ program define _driftcheck_labels, rclass
         GOLD(name) HOLDout(name) CANary(name) GAP(real 0.10) ///
         MARGin(name) PROB(name) ///
         LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) PROMPT(string) LOG(string)]
+    mata: _driftcheck_names(("using", "saving", "log"))
+    _driftcheck_badname `badname'
     if `minagree' != -1 & (`minagree' < 0 | `minagree' > 1) {
         display as error "minagree() must be between 0 and 1"
         exit 198
@@ -947,6 +960,8 @@ program define _driftcheck_values, rclass
     syntax varname(numeric) using/ , ID(varlist) [TOLerance(real 1e-6) LIST(integer 10) noSTOP ///
         SAVing(string asis) ALLOWUNSigned DIGits(integer -1) ALPha(real 0.05) ///
         LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) PROMPT(string) LOG(string)]
+    mata: _driftcheck_names(("using", "saving", "log"))
+    _driftcheck_badname `badname'
     if `tolerance' < 0 {
         display as error "tolerance() must be 0 or more"
         exit 198
@@ -1196,12 +1211,14 @@ program define _driftcheck_estimates, rclass
     version 16.0
     gettoken first rest : 0, parse(" ,")
     if "`first'" == "freeze" {
-        _driftcheck_est_freeze `rest'
+        _driftcheck_est_freeze `macval(rest)'
         return add
         exit
     }
     syntax using/ [, TOLerance(real 1e-6) SEratio(real 0.10) LEVel(cilevel) LIST(integer 10) ///
         noSTOP ALLOWUNSigned LOG(string)]
+    mata: _driftcheck_names(("using", "log"))
+    _driftcheck_badname `badname'
     if `"`e(cmd)'"' == "" {
         display as error "no estimation results in memory"
         exit 301
@@ -1347,6 +1364,8 @@ end
 
 program define _driftcheck_est_freeze, rclass
     syntax using/ [, NOTE(string) REPLACE]
+    mata: _driftcheck_names("using")
+    _driftcheck_badname `badname'
     if `"`e(cmd)'"' == "" {
         display as error "no estimation results in memory"
         exit 301
@@ -1399,9 +1418,13 @@ program define _driftcheck_weights, rclass
     version 16.0
     gettoken first rest : 0, parse(" ,")
     local freeze = "`first'" == "freeze"
-    if `freeze' local 0 `"`rest'"'
+    if `freeze' {
+        local 0 `"`macval(rest)'"'
+    }
     syntax varname(numeric) [if] [in] using/ [, MARGins(varlist numeric) TOLerance(real 1e-6) ///
         ESSdrop(real 0.10) MAXratio(real 2) NOTE(string) REPLACE noSTOP ALLOWUNSigned LOG(string)]
+    mata: _driftcheck_names(("using", "log"))
+    _driftcheck_badname `badname'
     marksample touse
     _driftcheck_outputs `"`log'"'
     local w `varlist'
@@ -1551,6 +1574,8 @@ end
 program define _driftcheck_code, rclass
     version 16.0
     syntax anything(name=dofile) [, FREEZE(string) COMPARE(string) REPLACE noSTOP ALLOWUNSigned LOG(string)]
+    mata: _driftcheck_names(("dofile", "freeze", "compare", "log"))
+    _driftcheck_badname `badname'
     local dofile `dofile'
     capture confirm file `"`dofile'"'
     if _rc {
@@ -1742,6 +1767,8 @@ program define _driftcheck_file, rclass
     version 16.0
     syntax anything(name=fname) [, FREEZE(string) CHECK(string) MINsize(real 0) REPLACE ///
         ALLOWchange noSTOP ALLOWUNSigned LOG(string)]
+    mata: _driftcheck_names(("fname", "freeze", "check", "log"))
+    _driftcheck_badname `badname'
     local fname `fname'
     capture confirm file `"`fname'"'
     if _rc {
@@ -1836,6 +1863,8 @@ end
 program define _driftcheck_invariance, rclass
     version 16.0
     syntax varname , ID(varlist) VARiant(varname) MINagree(real) [LIST(integer 10) LEVel(cilevel) noSTOP LOG(string)]
+    mata: _driftcheck_names("log")
+    _driftcheck_badname `badname'
     if `minagree' < 0 | `minagree' > 1 {
         display as error "minagree() must be between 0 and 1"
         exit 198
@@ -1997,6 +2026,8 @@ program define _driftcheck_scorecard, rclass
         TOLerance(real 1e-6) DIGits(integer -1) GOLD(name) HOLDout(name) CANary(name) GAP(real 0.10) ///
         MARGin(name) PROB(name) LLM(string) FINGERprint(string) TEMPerature(string) SEED(string) ///
         PROMPT(string) ALLOWUNSigned SAVing(string asis) noSTOP LOG(string)]
+    mata: _driftcheck_names(("using", "saving", "log"))
+    _driftcheck_badname `badname'
     local var `varlist'
     _driftcheck_outputs `"`log'"' `"`saving'"' `"`using'"' `"`prompt'"'
     local isstr = substr("`: type `var''", 1, 3) == "str"
@@ -2377,7 +2408,39 @@ void _driftcheck_firstline(string scalar fn, real scalar show)
 // do two names point to the same file?  (the case of letters is ignored)
 real scalar _driftcheck_samefile(string scalar a, string scalar b)
 {
-    return(_driftcheck_fullname(a) == _driftcheck_fullname(b))
+    string scalar t, q, e
+    if (_driftcheck_fullname(a) == _driftcheck_fullname(b)) return(1)
+    if (st_global("c(os)") == "Windows" | !fileexists(_driftcheck_long(a)) | !fileexists(_driftcheck_long(b))) return(0)
+    t = st_tempfilename()
+    q = char(39)
+    e = q + char(92) + q + q
+    st_local("_dc_cmd", "[ " + q + subinstr(_driftcheck_long(a), q, e) + q + " -ef " + q + subinstr(_driftcheck_long(b), q, e) + q + " ] && echo 1 > " + q + t + q)
+    stata("quietly shell " + char(96) + "macval(_dc_cmd)" + char(39), 1)
+    return(fileexists(t))
+}
+
+// the name with the home folder for a leading ~/ and .dta when it has no suffix
+string scalar _driftcheck_long(string scalar f)
+{
+    string scalar s
+    s = f
+    if (substr(f, 1, 2) == "~/") {
+        stata("local _dc_home : env HOME", 1)
+        s = st_local("_dc_home") + substr(f, 2, .)
+    }
+    return(pathsuffix(s) == "" ? s + ".dta" : s)
+}
+
+// sets local badname to the first of the locals n whose text Stata reads in
+// part as a macro: a file name with such a part would lead to another file
+void _driftcheck_names(string rowvector n)
+{
+    real scalar i
+    st_local("badname", "")
+    for (i = cols(n); i >= 1; i--) {
+        if (_stata("local _dc_v " + char(96) + char(34) + char(96) + n[i] + char(39) + char(34) + char(39), 1)) st_local("badname", n[i])
+        else if (st_local("_dc_v") != st_local(n[i])) st_local("badname", n[i])
+    }
 }
 
 // a full file name in lower case, with / and .dta added; the folder is the one
@@ -2387,12 +2450,8 @@ string scalar _driftcheck_fullname(string scalar f)
     string rowvector T, K
     string scalar s, dir, base, here
     real scalar i
-    if (substr(f, 1, 2) == "~/") {
-        stata("local _dc_home : env HOME", 1)
-        s = st_local("_dc_home") + substr(f, 2, .)
-    }
-    else s = pathisabs(f) ? f : pathjoin(pwd(), f)
-    if (pathsuffix(s) == "") s = s + ".dta"
+    s = _driftcheck_long(f)
+    s = pathisabs(s) ? s : pathjoin(pwd(), s)
     dir = base = ""
     pathsplit(s, dir, base)
     here = pwd()
@@ -2408,6 +2467,6 @@ string scalar _driftcheck_fullname(string scalar f)
         if (T[i] == "..") K = cols(K) > 1 ? K[1..cols(K) - 1] : J(1, 0, "")
         else K = K, T[i]
     }
-    return(ustrlower(invtokens(K, "/")))
+    return(ustrlower(ustrnormalize(invtokens(K, "/"), "nfc")))
 }
 end
