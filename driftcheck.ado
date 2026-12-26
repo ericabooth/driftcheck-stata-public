@@ -1701,6 +1701,9 @@ program define _driftcheck_code, rclass
         if "`h_ref'" != "`hash'" display as text "  the do-file's text changed since the reference was frozen"
         else display as text "  the do-file's text is unchanged since the reference was frozen"
         foreach x in s g v r {
+            * the same text has the same seeds; a reference from an earlier
+            * version of driftcheck may list fewer of them
+            if "`h_ref'" == "`hash'" continue
             local cur = cond("`x'" == "s", `"`macval(seeds)'"', cond("`x'" == "g", "`rngs'", cond("`x'" == "v", "`vers'", "`reps'")))
             local lab = cond("`x'" == "s", "set seed", cond("`x'" == "g", "set rng", cond("`x'" == "v", "version", "reps()")))
             if `"`macval(`x'_ref)'"' != `"`macval(cur)'"' {
