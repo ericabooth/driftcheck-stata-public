@@ -256,8 +256,9 @@ intercoder reliability statistics, in the Python package `promptstability`.
 driftcheck uses the same idea, with replicate runs as a reliability
 baseline, and adds to it:
 
-1. It tests a later run against the baseline in both directions and stops
-   the do-file, so the baseline sets the stop rule.
+1. It tests a later run against the baseline in both directions. Agreement
+   that is too low stops the do-file, and agreement that is higher than the
+   baseline makes likely gives a warning.
 2. It compares with a saved, human-checked reference and gold answers, so
    change can be told apart from error.
 3. It adds checks for changes that leave overall agreement intact: holdout,

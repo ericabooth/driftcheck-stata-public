@@ -9,7 +9,7 @@
 {viewerjumpto "Syntax" "driftcheck##syntax"}{...}
 {viewerjumpto "Description" "driftcheck##description"}{...}
 {viewerjumpto "The scorecard" "driftcheck##scorecard"}{...}
-{viewerjumpto "Why you keep the reference in Stata" "driftcheck##why"}{...}
+{viewerjumpto "Keeping the reference in Stata" "driftcheck##why"}{...}
 {viewerjumpto "Options" "driftcheck##options"}{...}
 {viewerjumpto "Methods" "driftcheck##methods"}{...}
 {viewerjumpto "Tips for checking computations" "driftcheck##tips"}{...}
@@ -29,7 +29,7 @@
 {marker syntax}{...}
 {title:Syntax}
 
-{pstd}{bf:Start here.}  One table of every check that applies (the default){p_end}
+{pstd}One table of every check that applies (the default){p_end}
 
 {p 8 16 2}
 {cmd:driftcheck} [{cmd:scorecard}] {varname} {cmd:using} {it:reference}{cmd:,}
@@ -70,24 +70,25 @@ each subcommand is under
 {help driftcheck##options:Options}.{p_end}
 
 {pstd}
-{bf:Requirements.}  Stata 16 or newer with Python set up (see
-{helpb python}).  driftcheck computes SHA-256 hashes with Python's standard
-library; no Python packages need to be installed.  Without Python,
-driftcheck stops with {cmd:r(198)} and says so.
+{cmd:driftcheck} requires Stata 16 or newer with Python set up (see
+{helpb python}).  It computes SHA-256 hashes with Python's standard
+library, so you do not need to install any Python packages.  Without Python,
+{cmd:driftcheck} stops with {cmd:r(198)} and says that Python is needed.
 
 
 {marker description}{...}
 {title:Description}
 
 {pstd}
-If you use an LLM in a Stata project, as a coding partner, to code text, or
-to pull facts and numbers out of documents, its answers can change when the
+{cmd:driftcheck} compares new answers from an LLM with answers a person has
+already checked, and stops your do-file when too many of them have changed.
+Use it if an LLM helps write code for your Stata project, codes text, or pulls
+facts and numbers out of documents.  Its answers can change when the
 vendor updates the LLM, and they can vary a little from one run to the next.
-{cmd:driftcheck} lets Stata check for that drift and stop the do-file before
-the analysis uses answers that changed.
+{cmd:driftcheck} finds that drift before the analysis uses the changed answers.
 
 {pstd}
-{bf:The approach.}  Pick a small set of test items from your own project (20
+To start, pick a small set of test items from your own project (20
 to 50 is typical) and record, for each one, the answer a person has verified.
 Saved as a Stata dataset, this is the {it:reference}.  Examples:
 
@@ -103,13 +104,13 @@ errors, after you reviewed the code and the output.{p_end}
 
 {pstd}
 You save the reference once with {cmd:driftcheck freeze} and then leave it
-unchanged; {cmd:driftcheck} stores a checksum with it, so a later edit to the
+unchanged.  {cmd:driftcheck} stores a checksum with it, so a later edit to the
 file is detected.  Each time you rerun the LLM on the test items, or rerun code
 built on its answers, {cmd:driftcheck} matches the new answers to the reference
-row by row and stops the do-file with {cmd:r(9)} when too many changed: below a
-share of matching answers you set in advance, outside a tolerance for numbers,
-or, if you saved several reruns of the same LLM version with the reference,
-with less agreement than those reruns make likely.
+row by row.  It stops the do-file with {cmd:r(9)} when the share of matching
+answers is below a minimum you set in advance or when numbers are outside a
+tolerance.  If you saved several reruns of the same LLM version with the
+reference, it also stops when agreement is lower than those reruns make likely.
 
 {pstd}
 {cmd:driftcheck} does not judge whether an answer is true.  It checks that the
@@ -119,7 +120,7 @@ check depends on the care that went into the reference.
 {pstd}
 Most users need only these commands.  {cmd:driftcheck freeze} saves the reference.
 {cmd:driftcheck} {it:varname} {cmd:using} {it:reference}{cmd:, id()} prints
-the scorecard: one row per check, each marked {cmd:pass}, {cmd:warn},
+the scorecard, which has one row per check, each marked {cmd:pass}, {cmd:warn},
 {cmd:stop}, {cmd:info}, or {cmd:-} (not run, because it needs an option
 or data you did not supply).  When a row says {cmd:warn} or {cmd:stop}, run
 the subcommand named for it ({cmd:labels} or {cmd:values}) to see the rows
@@ -142,7 +143,7 @@ table.  For categorical answers (the default) it reports:
 {p2colset 9 38 40 2}{...}
 {p2col :Reference file}whether the reference file was edited after it was saved{p_end}
 {p2col :Agreement}the share of reference rows with the same answer, with a Wilson interval, against {cmd:minagree()}{p_end}
-{p2col :Below replicate runs?}whether agreement is lower than the LLM's own run-to-run variation makes likely ({it:needs} {cmd:replicates()} {it:at freeze}){p_end}
+{p2col :Below replicate runs?}whether agreement is lower than the LLM's own run-to-run variation makes likely (needs {cmd:replicates()} at freeze){p_end}
 {p2col :Too stable (cache)?}whether agreement is higher than that variation makes likely, which happens when answers come from a cache or a saved earlier run{p_end}
 {p2col :Kappa and AC1}chance-corrected agreement{p_end}
 {p2col :Changes lean one way?}the Stuart-Maxwell test of whether the shares of the codes moved{p_end}
@@ -166,30 +167,31 @@ Stata dataset (any other extension) for a project log or a report appendix.
 
 
 {marker why}{...}
-{title:Why you keep the reference in Stata}
+{title:Keeping the reference in Stata}
 
 {pstd}
-When an AI assistant helps with an analysis, the assistant is the part that
-changes.  Vendors release new LLMs, retune sampling settings, change the
+When an LLM helps with an analysis, the LLM can change while the
+project is under way.  Vendors release new LLMs, retune sampling settings, change the
 system behind an API name that is not pinned to a dated version, and retire
 old versions, sometimes with a few months' notice.  The same prompt can
-return a different label next month, and code the assistant rewrites can
+return a different label next month, and code the LLM rewrites can
 return a different number.  The project's own record does not show these
-changes unless something checks for them.
+changes unless you check for them.
 
 {pstd}
-Stata stays the same while the assistant changes.  A do-file run under a
+A do-file run under a
 {cmd:version} statement gives the same result on the same data years later,
 a {cmd:.dta} file does not change unless someone saves over it, and
 {helpb datasignature} shows when someone did.  {cmd:driftcheck} saves the
-answer key as a signed {cmd:.dta} file and adds the comparison to your
-do-file, so the do-file stops on the day a label or number drifts, before
-the changed value reaches a table.
+reference as a signed {cmd:.dta} file and adds the comparison to your
+do-file, so the do-file stops when labels or numbers have changed by more than
+the limit you set, before the changed values reach a table.
 
 {pstd}
 The signature detects accidental edits, such as a reference saved over by
 mistake.  It covers the values, the variable names, and the storage types, not
-labels, notes, or the settings stored at freeze.  It is a checksum, not a cryptographic seal: someone who edits the
+labels, notes, or the settings stored at freeze.  It is a checksum, not a
+cryptographic seal: someone who edits the
 file and runs {cmd:datasignature set} again can make the edit pass.  For a
 record that shows later edits, add {cmd:log()} to each check; see
 {help driftcheck##methods:the hash-chained log}.
@@ -212,8 +214,8 @@ record that shows later edits, add {cmd:log()} to each check; see
 was frozen and how a person checked it.  Every comparison prints it.
 
 {phang}
-{cmd:answer(}{varname}{cmd:)} and {cmd:replicates(}{varlist}{cmd:)} go
-together.  {cmd:answer()} names the reference answers; {cmd:replicates()} names
+{cmd:answer(}{varname}{cmd:)} and {cmd:replicates(}{varlist}{cmd:)} are used
+together.  {cmd:answer()} names the reference answers.  {cmd:replicates()} names
 the answers from two or more further runs of the same LLM version with the
 same prompt, made at the same time.  driftcheck stores the mean, lowest, and
 highest agreement of the replicates with {cmd:answer()}.  Later comparisons
@@ -269,10 +271,10 @@ test, the Stuart-Maxwell test, and the margin test.  The default is 0.05.
 {cmd:level(}{it:#}{cmd:)} sets the confidence level of the intervals.
 
 {phang}
-{cmd:gold(}{it:var}{cmd:)} names a variable in the reference that holds the
+{cmd:gold(}{it:var}{cmd:)} names a variable in the reference that contains the
 correct answers, as checked by a person.  The reference answers and the
 answers now are both scored against it.  Agreement with the reference shows
-change; agreement with gold shows whether the change made the answers worse.
+change, and agreement with gold shows whether the change made the answers worse.
 
 {phang}
 {cmd:holdout(}{it:var}{cmd:)} names a 0/1 variable in the reference that marks
@@ -377,7 +379,7 @@ times closer to singular.
 {cmd:nostop} {cmd:allowunsigned} {cmd:log()}]
 
 {pstd}
-For raking, post-stratification, or inverse-probability weights.
+This check is for raking, post-stratification, or inverse-probability weights.
 driftcheck stores the weighted share of each category of each
 {cmd:margins()} variable, the Kish effective sample size, the largest
 weight, the 99th percentile, and the coefficient of variation.  It stops
@@ -393,21 +395,21 @@ times (default 2).
 {cmd:compare(}{it:reference}{cmd:)} {cmd:replace} {cmd:nostop} {cmd:allowunsigned} {cmd:log()}]
 
 {pstd}
-Reads a do-file (for example, one an LLM wrote or rewrote) and reports its
+This check reads a do-file (for example, one an LLM wrote or rewrote) and reports its
 {cmd:set seed}, {cmd:set rng}, and {cmd:version} statements, the lines that
 draw random numbers ({cmd:bootstrap}, {cmd:simulate}, {cmd:permute},
 {cmd:sample}, {cmd:runiform()}, {cmd:rnormal()}, {cmd:vce(bootstrap)},
 {cmd:bayes:}, {cmd:mi impute}, and others), {cmd:reps()} counts, and
 {cmd:sort} commands without {cmd:stable}.  A {cmd:seed()} or
 {cmd:rseed()} option, as in {cmd:bootstrap, seed(1):}, counts as a seed.  It stops
-when the do-file draws random numbers and never sets a seed.  It warns when the first draw comes
-before the first seed, and when a {cmd:version} before 14 means
-{cmd:set seed} selects the older KISS generator.  With {cmd:freeze()} it
-saves these settings and the do-file's hash; with {cmd:compare()} it stops
+when the do-file draws random numbers and never sets a seed.  It warns when the
+first draw comes before the first seed, and when a {cmd:version} before 14 means
+that {cmd:set seed} selects the older KISS generator.  With {cmd:freeze()} it
+saves these settings and the do-file's hash.  With {cmd:compare()} it stops
 when the seed or generator changed and warns when {cmd:version} or
-{cmd:reps()} changed.  The check reads text and does not run the do-file;
-seeds set inside a called do-file or ado are not followed.
-{cmd:freeze()} and {cmd:compare()} cannot name the same existing reference; to
+{cmd:reps()} changed.  The check reads the text of the do-file and does not run
+it, so it does not find seeds set inside a called do-file or ado-file.
+{cmd:freeze()} and {cmd:compare()} cannot name the same existing reference.  To
 replace a reference, compare first and freeze in a second call.
 
 {dlgtab:file}
@@ -418,15 +420,16 @@ replace a reference, compare first and freeze in a second call.
 {cmd:replace} {cmd:nostop} {cmd:allowunsigned} {cmd:log()}]
 
 {pstd}
-For data downloaded by a script, including a script an LLM wrote.
+This check is for data downloaded by a script, including a script an LLM wrote.
 driftcheck records the file's size and SHA-256 hash and reads its first
 line.  A file that starts like a web page or an error message
 ({cmd:<!DOCTYPE}, {cmd:<html}, "access denied", "404 not found",
 "too many requests", and similar) stops the run, as does a file smaller than
 {cmd:minsize()} bytes.  These are the usual signs of a download that failed
 without an error: the script saved the server's error page under the data
-file's name.  An empty file passes unless you give {cmd:minsize(1)}.  With {cmd:check()}, a file that differs from the saved hash
-stops the run; add {cmd:allowchange} when the source is expected to change
+file's name.  An empty file passes unless you give {cmd:minsize(1)}.  With
+{cmd:check()}, a file that differs from the saved hash
+stops the run.  Add {cmd:allowchange} when the source is expected to change
 and you only want the error-page check.  {cmd:freeze()} and {cmd:check()} cannot
 name the same existing reference.
 
@@ -438,9 +441,9 @@ name the same existing reference.
 {cmd:nostop} {cmd:log()}]
 
 {pstd}
-The data hold one row per item and prompt wording ({cmd:variant()}): for
-example, the same question with the answer options reordered, or with an
-irrelevant sentence added.  The share of items with the same answer under
+The data must have one row per item and prompt wording ({cmd:variant()}).  The
+wordings can be, for example, one question with the answer options reordered, or
+with an irrelevant sentence added.  The share of items with the same answer under
 every wording must reach {cmd:minagree()}.  A missing answer counts as an answer,
 so an item with no answer under every wording counts as the same.
 
@@ -452,7 +455,7 @@ so an item with no answer under every wording counts as the same.
 {cmd:maxn(}{it:#}{cmd:)}]
 
 {pstd}
-Prints, for each reference size in {cmd:n()}, the largest change rate that a
+{cmd:power} prints, for each reference size in {cmd:n()}, the largest change rate that a
 check with no changed rows cannot rule out (one-sided exact bound
 {bind:1 - alpha^(1/n)}), and the number of rows a one-sided exact test needs
 to detect a fall in agreement from {cmd:p0()} to {cmd:p0()} - {cmd:drop()}.
@@ -464,9 +467,9 @@ The search for that number stops at {cmd:maxn()} rows (default 2000).
 {cmd:driftcheck verifylog using} {it:file}
 
 {pstd}
-Recomputes the hash chain of a log written by {cmd:log()} and stops when a
-line was edited or reordered, or when a line with lines after it was removed.
-It cannot detect lines cut from the end of the file; to guard against that,
+{cmd:verifylog} recomputes the hash chain of a log written by {cmd:log()} and
+stops when a line was edited or reordered, or when a line with lines after it was
+removed.  It cannot detect lines cut from the end of the file.  To detect that,
 keep a copy of the last hash.
 
 
@@ -480,8 +483,9 @@ is the Wilson score interval (from {helpb cii}).  The upper bound on the
 change rate is one minus the lower limit of a one-sided exact
 (Clopper-Pearson) interval.  When every row agrees, this bound is
 {bind:1 - alpha^(1/N)}: with 20 rows and alpha 0.05, change rates up to 13.9%
-cannot be ruled out; with 50 rows, up to 5.8%.  These bounds are why a
-reference of 20 rows suits a smoke test, not a precise measurement.
+cannot be ruled out; with 50 rows, up to 5.8%.  Because of these bounds, a
+reference of 20 rows is suitable for a quick check but not for a precise
+measurement.
 
 {pstd}
 {bf:Kappa and AC1.}  Cohen's kappa (from {helpb kap}) and Gwet's AC1 are
@@ -496,13 +500,13 @@ agreement with the frozen answers, p0, measures how much the LLM's answers
 vary when nothing has changed.  A later run with k of N rows in agreement is
 compared with a binomial(N, p0) distribution in both directions.  If
 {bind:P(X <= k)} < {cmd:alpha()}, agreement is lower than the LLM's own
-variation makes likely, and the run stops.  If every replicate agreed on every row, p0 is 1 and any
-change stops the run.  If {bind:P(X >= k)} <
+variation makes likely, and the run stops.  If every replicate agreed on every
+row, p0 is 1 and any change stops the run.  If {bind:P(X >= k)} <
 {cmd:alpha()} and p0 < 1, agreement is higher than that variation makes
-likely, and driftcheck warns: identical answers from an LLM that varied at
-freeze often mean the answers came from a cache or a saved file rather than
+likely, and driftcheck warns, because identical answers from an LLM that varied at
+freeze often mean the answers came from a cache or a saved file and not from
 a new call.  The test treats rows as independent with a common change rate,
-which is an approximation; with few replicates, p0 is itself uncertain.
+which is an approximation.  With few replicates, p0 is itself uncertain.
 
 {pstd}
 {bf:Stuart-Maxwell.}  When answers change, {helpb symmetry} tests whether
@@ -513,19 +517,19 @@ codes, also when some codes never change, which makes it conservative.
 
 {pstd}
 {bf:Gold, holdout, and canaries.}  Agreement with the reference measures
-change; agreement with checked answers measures accuracy.  A sealed holdout
+change, and agreement with checked answers measures accuracy.  A sealed holdout
 guards against tuning the prompt until it reproduces the reference.  Canary
 rows have answers beyond dispute, so a miss points to a change in how the
-LLM follows instructions rather than to a hard case.
+LLM follows instructions and not to a hard case.
 
 {pstd}
 {bf:Digit checks.}  Numbers that were computed tend to have evenly spread
-final digits; numbers that were typed, rounded, or estimated by eye tend to
+final digits, while numbers that were typed, rounded, or estimated by eye tend to
 end in 0 or 5.  Values spanning several orders of magnitude often follow
 Benford's law in their first digits.  driftcheck compares the values now
 with the reference values, so a dataset that never fits these patterns
 does not raise a warning.  These checks signal that values may have been
-produced differently; they do not show that any value is wrong.
+produced differently.  They do not show that any value is wrong.
 
 {pstd}
 {bf:The hash-chained log.}  {cmd:log()} appends one tab-separated line per
@@ -540,19 +544,19 @@ deleting one that has lines after it, breaks the chain from that point, and
 {title:Tips for checking computations}
 
 {pstd}
-LLMs now write and run much analysis code.  A result can change because the
+When an LLM writes or runs analysis code, a result can change because the
 LLM changed the code, because the code calls a random-number generator
 differently, or because a numerical routine stopped at a different point.
 The tips below come from routine practice in survey statistics and
-econometrics; each names what to freeze and compare with the subcommands
+econometrics.  Each names what to freeze and compare with the subcommands
 above.
 
 {phang}
-{bf:Separate the code from the LLM.}  When a result changes, rerun the same
-do-file on the same machine (drift here points to random numbers or sort
-order), then on another Stata version or machine (points to the software),
-and only then compare a do-file the LLM regenerated.  Freeze the do-file with
-{cmd:driftcheck code, freeze()} so you can tell which step changed.
+{bf:Finding the source of a change.}  When a result changes, first rerun the same
+do-file on the same machine.  Drift here points to random numbers or sort
+order.  Next, run it on another Stata version or machine, where drift points to
+the software.  Only then compare a do-file the LLM regenerated.  Freeze the
+do-file with {cmd:driftcheck code, freeze()} so you can tell which step changed.
 
 {phang}
 {bf:Maximum likelihood.}  Freeze {cmd:e(converged)}, the iteration count, and
@@ -560,7 +564,7 @@ the log likelihood with {cmd:driftcheck estimates freeze}.  A model that
 stops converging, takes many more iterations, or reaches a different log
 likelihood found a different maximum.  In {cmd:logit} and {cmd:probit},
 "variable omitted because of collinearity" or perfect-prediction notes signal
-separation; compare the terms reported.
+separation, so compare the terms reported.
 
 {phang}
 {bf:Raking and calibration weights.}  Weights that no longer reproduce the
@@ -571,7 +575,7 @@ have more influence on each estimate.
 
 {phang}
 {bf:Inverse-probability weights and matching.}  Freeze the effective sample
-size and the largest weight; check balance after weighting with standardized
+size and the largest weight.  Check balance after weighting with standardized
 mean differences (0.10 is the threshold most often cited; see Austin 2009).
 
 {phang}
@@ -587,7 +591,7 @@ LLM moves from one to the other changes every bootstrap and simulation.
 {phang}
 {bf:Bootstrap and simulation.}  With a fixed seed, the same do-file returns
 the same standard errors.  When the seed or {cmd:reps()} changes, compare the
-standard errors with {cmd:seratio()} rather than expecting equality; the
+standard errors with {cmd:seratio()} and do not expect them to be equal.  The
 Monte Carlo error of a bootstrap standard error shrinks roughly with the
 square root of the number of replications.
 
@@ -608,8 +612,8 @@ the coefficients.
 {phang}
 {bf:Principal components, factors, and clusters.}  A component's sign is
 arbitrary, so align signs before you compare loadings.  Cluster numbers are
-arbitrary too; compare cluster assignments with an agreement measure such as
-the adjusted Rand index rather than by label.
+also arbitrary, so compare cluster assignments with an agreement measure such as
+the adjusted Rand index and not by label.
 
 {phang}
 {bf:Bayesian estimation.}  Compare chains with the rank-normalized R-hat
@@ -617,10 +621,10 @@ the adjusted Rand index rather than by label.
 Vehtari et al. (2021) before you compare posterior summaries.
 
 {phang}
-{bf:Numerical and substantive tolerance.}  Keep a numerical tolerance (does the computation
-reproduce?) separate from a substantive one (would the change alter a
-conclusion?).  {cmd:tolerance()} is the first; decide the second before you
-look at the drift.
+{bf:Numerical and substantive tolerance.}  A numerical tolerance asks whether the
+computation reproduces.  A substantive tolerance asks whether the change would
+alter a conclusion.  Keep the two separate.  {cmd:tolerance()} sets the numerical
+one.  Decide the substantive one before you look at the drift.
 
 
 {marker related}{...}
@@ -630,18 +634,22 @@ look at the drift.
 Barrie, Palaiologou, and Törnberg (2024) score how stable LLM annotations are
 across repeated runs and across rewordings of a prompt, using intercoder
 reliability statistics, in the Python package {cmd:promptstability}.
-driftcheck builds on that core idea, treating replicate runs as a
-reliability baseline, and extends it:
-(1) it tests a later run against the baseline in both directions, so the
-baseline sets the stop rule rather than only describing stability;
-(2) it compares with a frozen, human-checked reference and gold answers,
-so change can be told apart from error;
-(3) it adds checks for changes that leave overall agreement intact
-(holdout, canaries, margins, calibration);
-(4) it covers numbers, estimates, weights, random-number settings, and
-downloaded files as well as labels; and
-(5) it runs inside a Stata do-file and stops it, with signed references and
-a hash-chained log.
+driftcheck uses the same idea, with replicate runs as a reliability
+baseline, and adds to it:
+
+{phang2}1. It tests a later run against the baseline in both directions.  The
+do-file stops when agreement is lower than the baseline makes likely, so the
+baseline sets the stop rule.{p_end}
+{phang2}2. It compares with a frozen, human-checked reference and gold answers,
+so change can be told apart from error.{p_end}
+{phang2}3. It adds checks for changes that leave overall agreement intact:
+holdout, canaries, margins, and calibration.{p_end}
+{phang2}4. It covers numbers, estimates, weights, random-number settings, and
+downloaded files as well as labels.{p_end}
+{phang2}5. It runs inside a Stata do-file and can stop it, with signed references
+and a hash-chained log.{p_end}
+
+{pstd}
 {cmd:invariance} is the closest counterpart to the rewording part of
 {cmd:promptstability}.
 
@@ -649,7 +657,7 @@ a hash-chained log.
 Camuffo et al. (2026) describe a protocol that freezes a hashed audit set,
 reruns it item by item, and fails a pipeline when kappa falls by a set
 amount.  In R, {cmd:quallmer} validates LLM coding against human codes with
-agreement statistics; in Python, {cmd:pdrift} compares outputs with a frozen
+agreement statistics.  In Python, {cmd:pdrift} compares outputs with a frozen
 baseline against a noise floor from replicate samples.
 
 
@@ -702,12 +710,12 @@ baseline against a noise floor from replicate samples.
 {pstd}{bf:Applied examples.}{p_end}
 
 {pstd}Numbers an LLM pulled from a published report.  {cmd:driftcheck_published.csv}
-holds twenty state values from the County Health Rankings & Roadmaps 2025
+has twenty state values from the County Health Rankings & Roadmaps 2025
 table (column {cmd:published}, checked against the table) and a set of LLM
 answers ({cmd:llm_extract}).  The LLM answers are illustrative, written for
 this example: two misreads, one missing value, and one value rounded to a
 whole number.  Freeze the published values as the reference, then compare.
-At {cmd:tolerance(0.001)} the rounding passes; the misreads and the missing
+At {cmd:tolerance(0.001)} the rounding passes, and the misreads and the missing
 value are outside.  Without {cmd:nostop} they would stop the do-file.{p_end}
 {phang2}{cmd:. import delimited using driftcheck_published.csv, clear asdouble}{p_end}
 {phang2}{cmd:. preserve}{p_end}
@@ -809,7 +817,7 @@ cannot be written; {cmd:r(301)} no
 estimation results; {cmd:r(198)} an invalid option, or Python not set up.
 
 {pstd}
-{bf:Tested on.}  macOS with StataNow 19.5 and Python 3.9.
+{cmd:driftcheck} was tested on macOS with StataNow 19.5 and Python 3.9.
 
 
 {marker references}{...}
