@@ -1,12 +1,14 @@
 # driftcheck
 
-If you use an LLM in a Stata project, as a coding partner, to code text, or
-to pull facts and numbers out of documents, its answers can change when the
-vendor updates the LLM, and they can vary a little from one run to the next.
-`driftcheck` lets Stata check for that drift and stop the do-file before the
-analysis uses answers that changed.
+`driftcheck` compares new answers from an LLM with answers a person has already
+checked, and stops your do-file when too many of them have changed.
 
-For Stata 16 or newer with Python set up.
+Use it if an LLM helps write code for your Stata project, codes text, or pulls
+facts and numbers out of documents. Its answers can change when the vendor updates
+the LLM, and they can vary a little from one run to the next. `driftcheck` finds
+that drift before the analysis uses the changed answers.
+
+It needs Stata 16 or newer with Python set up.
 
 ## The approach
 
@@ -49,11 +51,11 @@ analysis uses the answers.
 
 <p align="center"><img src="docs/img/app_driftcheck_flipmap.png" width="720" alt="Flip map: twenty checked records by twenty runs; version A changes are scattered, version B changes the same records in nearly every run"></p>
 
-Why one rerun is not enough. Rows are 20 checked records and columns are 20
-runs; a dark tile is an answer that differs from the reference. Runs 1 to 10
-come from one LLM version and agree on 85 to 100 percent of records with no
-change at the vendor, so a fixed 95 percent rule would have stopped run 5 for
-no real reason. Runs 11 to 20 come from a later version that changes the
+This chart shows why one rerun is not enough. Rows are 20 checked records and
+columns are 20 runs; a dark tile is an answer that differs from the reference. Runs
+1 to 10 come from one LLM version and agree on 85 to 100 percent of records with no
+change at the vendor, so a fixed 95 percent rule would have stopped run 5 for no
+real reason. Runs 11 to 20 come from a later version that changes the
 same four records in nearly every run. Simulated data.
 
 <p align="center">
@@ -63,7 +65,7 @@ same four records in nearly every run. Simulated data.
 
 Left: if every record in a rerun agrees, the change rate that still cannot be
 ruled out falls from 14 percent with 20 records to 6 percent with 50 and 3
-percent with 100 (`driftcheck power` sizes the reference for you). Right: the
+percent with 100 (`driftcheck power` calculates how many records you need). Right: the
 rule `driftcheck values` uses for numbers, shown for a tolerance of 0.01: a
 fixed allowed difference for values below 1 and a relative one above 1.
 Simulated data. The charts are from Booth and Teas, *Applied Program
@@ -71,10 +73,10 @@ Evaluation Using Stata* (Chapter 13 and Appendix F).
 
 Most users need only these commands:
 
-- **`driftcheck freeze using notes_ref`** saves the data in memory as the
-  reference file `notes_ref.dta`, with the date, the Stata release, a note, the LLM settings you record, and a
-  `datasignature`.
-- **`driftcheck varname using reference, id()`** prints a scorecard: one row
+- `driftcheck freeze using notes_ref` saves the data in memory as the
+  reference file `notes_ref.dta`, with the date, the Stata release, a note, the LLM
+  settings you record, and a `datasignature`.
+- `driftcheck varname using reference, id()` prints a scorecard: one row
   per check, each marked `pass`, `warn`, `stop`, `info`, or `-` (not run,
   because it needs an option you did not give). `saving()` writes it to
   Excel, CSV, or a Stata dataset.
@@ -94,20 +96,20 @@ When a row says `warn` or `stop`, the subcommands show the detail:
 | `verifylog` | whether a driftcheck log was edited |
 | `describe` | the notes and size of a reference, and whether it changed |
 
-## Why you keep the reference in Stata
+## Keeping the reference in Stata
 
-When an AI assistant helps with an analysis, the assistant is the part that
-changes. Vendors release new LLMs, retune sampling settings, change the
-system behind an API name that is not pinned to a dated version, and retire
+When an AI assistant helps with an analysis, the assistant can change while the
+project is under way. Vendors release new LLMs, retune sampling settings, change
+the system behind an API name that is not pinned to a dated version, and retire
 old versions, sometimes with a few months' notice. The same prompt can
 return a different label next month, and code the assistant rewrites can
 return a different number. The project's own record does not show these
-changes unless something checks for them.
+changes unless you check for them.
 
 A do-file run under a
 `version` statement gives the same result on the same data years later, a
 `.dta` file does not change unless someone saves over it, and
-`datasignature` shows when someone did. `driftcheck` saves the answer key as
+`datasignature` shows when someone did. `driftcheck` saves the reference as
 a signed `.dta` file and adds the comparison to your do-file, so the do-file
 stops when labels or numbers have changed by more than the limit you set,
 before the changed values reach a table.
@@ -175,8 +177,8 @@ then lists the three changed codes and counts the one missing answer. Add
 
 ## Examples
 
-`driftcheck_examples.do` walks through applied scenarios. Each one is
-self-contained and opens with a comment on the situation, what goes in the
+`driftcheck_examples.do` has applied scenarios. You can run each one
+separately, and each starts with a comment on the situation, what goes in the
 reference, and what to look at in the output. After `net get driftcheck`
 (or from a clone of this repository), type `do driftcheck_examples.do`; it
 writes its files to a folder under `c(tmpdir)`.
@@ -251,8 +253,8 @@ Barrie, Palaiologou, and Törnberg (2024,
 [arXiv:2407.02039](https://arxiv.org/abs/2407.02039)) score how stable LLM
 annotations are across repeated runs and rewordings of a prompt, using
 intercoder reliability statistics, in the Python package `promptstability`.
-driftcheck builds on that core idea, treating replicate runs as a
-reliability baseline, and extends it:
+driftcheck uses the same idea, with replicate runs as a reliability
+baseline, and adds to it:
 
 1. It tests a later run against the baseline in both directions and stops
    the do-file, so the baseline sets the stop rule.
@@ -284,9 +286,9 @@ and as the argument
 (`stata-mp -b do "<package folder>/test_driftcheck.do" "<package folder>"`).
 Stata names the log after the last argument; it ends with
 `ALL DRIFTCHECK TESTS PASSED`.
-`tests/battery_<group>.do` adds a fuller battery in groups (core, labels,
+`tests/battery_<group>.do` has more tests, in groups (core, labels,
 silent, values, scorecard, estimates, weights, codefile, invpowlog,
-examples) that checks every subcommand and option against hand
+examples), that check every subcommand and option against hand
 calculations. Run each through a short wrapper do-file that sets
 `global pkgroot "<package folder>"` and then runs the group file; each log
 ends with `BATTERY <group> PASSED`.
